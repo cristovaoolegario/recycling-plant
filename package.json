@@ -4,11 +4,14 @@
   "private": true,
   "description": "Free browser game: run a recycling plant. Built on a fork of factory-skill (MIT).",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "check": "node scripts/check.mjs game/recycling-plant.js",
     "build": "mkdir -p dist && node scripts/build.mjs game/recycling-plant.js dist/index.html",
     "capture": "node scripts/capture.mjs dist/index.html dist/screenshot.png --query assemble=0",
-    "check:examples": "for d in examples/*/; do node scripts/check.mjs $d/spec.js > /dev/null || exit 1; done && echo examples ok"
+    "check:examples": "for d in examples/*/; do node scripts/check.mjs $d/spec.js > /dev/null || exit 1; done && echo examples ok",
+    "check:intake": "node scripts/intake-check.mjs game/recycling-plant.js"
   }
 }

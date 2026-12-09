@@ -163,7 +163,9 @@
       spec, stations, byId, sink: sink.id, pathCT, daySec, perDay, perToken, tokRate, targetUtil, cal,
       taktToken: 1 / tokRate, // production seconds per token
       takt: daySec / perDay, // production seconds per unit
-      release: spec.release || 'capacity',
+      release: spec.release || (spec.intake ? 'takt' : 'capacity'),
+      // Recycling Plant: intake rate (units per production hour) set by the player; drives release in takt mode
+      intake: spec.intake && spec.intake.perHour ? spec.intake.perHour : null,
       seed: num(spec.seed, 7),
     }
   }
@@ -213,7 +215,8 @@
       })
       this.sink = this.st[plan.sink]
       this.sources = this.list.filter((s) => !s.after.length)
-      this.releaseInterval = plan.taktToken
+      this.intake = opts.intake != null ? opts.intake : plan.intake
+      this.releaseInterval = this.intake ? (3600 * plan.perToken) / this.intake : plan.taktToken
       if (this.release === 'takt') for (const s of this.sources) this._at(0, () => this._release(s))
       this._at(0, () => this._snap())
       for (const s of this.list) this._kick(s)
@@ -483,6 +486,14 @@
       this.release = mode
       if (mode === 'takt') for (const s of this.sources) this._at(this.t, () => this._release(s))
     }
+    /** Recycling Plant: set the intake rate in units per production hour (switches to takt release) */
+    setIntake(perHour) {
+      this.intake = Math.max(1, perHour)
+      this.releaseInterval = (3600 * this.plan.perToken) / this.intake
+      this.setRelease('takt')
+    }
+    /** Recycling Plant: material waiting at the sources (the tipping floor pile), in units */
+    stock() { return this.sources.reduce((a, s) => a + (s.inputs.$src ? s.inputs.$src.length : 0), 0) * this.plan.perToken }
     /** forget the measurement window, so the HUD shows the new line quickly */
     resetWindow() {
       this.snaps = [{ t: this.t, shipped: this.shipped, st: Object.fromEntries(this.list.map((s) => [s.id, this.totals(s)])) }]
@@ -506,21 +517,23 @@
     const p = Object.assign({}, plan, {
       stations: plan.stations.map((d) => Object.assign({}, d, over[d.id] || {})),
     })
-    const sim = new Sim(p, { seed: opts.seed != null ? opts.seed : plan.seed, release: opts.release, snapEvery: 600 })
+    const sim = new Sim(p, { seed: opts.seed != null ? opts.seed : plan.seed, release: opts.intake ? 'takt' : opts.release, intake: opts.intake, snapEvery: 600 })
     sim.runUntil(warm * plan.daySec)
     sim.resetWindow()
-    const t0 = sim.t, s0 = sim.shipped, scrap0 = sim.scrapped
+    const t0 = sim.t, s0 = sim.shipped, scrap0 = sim.scrapped, in0 = sim.started
     sim.runUntil(t0 + days * plan.daySec)
     const span = sim.t - t0
     const w = sim.window(span + 1)
     const bn = sim.bottleneck(span + 1)
     return {
       perDay: ((sim.shipped - s0) / span) * plan.daySec * plan.perToken,
+      inPerDay: ((sim.started - in0) / span) * plan.daySec * plan.perToken,
       scrapPerDay: ((sim.scrapped - scrap0) / span) * plan.daySec * plan.perToken,
       bottleneck: bn.id,
       st: w.st,
       servers: Object.fromEntries(sim.list.map((s) => [s.id, s.servers.length])),
       wip: sim.wip(),
+      stock: sim.stock(),
       leadTime: sim.leadEw,
       failures: Object.fromEntries(sim.list.map((s) => [s.id, s.failures])),
       days,
