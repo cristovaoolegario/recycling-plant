@@ -25,4 +25,6 @@ The things that looked wrong in the first sample are understood and fixed, or wr
 
 ## Result
 
-_Filled in when done: what was checked, the output or link, and the date._
+In progress. Reported 2026-12-09 by the person (accepted as sample weirdness, not blocking):
+1. Boxes travel through the air from one belt to another. Cause: the engine's transfer between a station's lane conveyor and the next station's input is a straight hop between belt ends at different positions. Partly fixed in task 04 (picking cabins at belt height). Remaining hops to fix in world.js transfers.
+2. Workers walk from one side to the other across the hall. Cause: the factory runtime adds decorative walkers on the front walkway that pass through the scene. Fix: keep walkers on walkways only or drop them for the plant.
