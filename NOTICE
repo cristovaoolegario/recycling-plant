@@ -1,0 +1,4 @@
+Recycling Plant is built on a fork of factory-skill by Air Supply Technologies Inc.
+https://github.com/AirsupHQ/factory-skill (MIT licence, v0.1.0, commit 9fde755).
+The runtime/, scripts/, vendor/ and examples/ folders come from that project; see LICENSE.
+three.js is MIT licensed; see vendor/LICENSE-three.txt.
