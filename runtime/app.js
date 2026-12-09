@@ -110,6 +110,7 @@
           <div class="fs-kpi"><span class="fs-lab">Lead time</span><b id="fs-lead">0</b></div>
         </div>
       </div>
+      ${plan.intake ? `<div class="fs-card fs-fade" id="fs-intake"><div class="fs-ctl"><label>Intake</label><input class="fs-range" type="range" data-a="intake" min="${Math.round(plan.intake * 0.2)}" max="${Math.round(plan.intake * 2)}" step="${Math.max(1, Math.round(plan.intake / 100))}" value="${plan.intake}"><output id="fs-intake-v">${fmt(plan.intake / 1000)} t/h</output></div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">Tipping floor pile</span><span class="fs-lab" id="fs-pile">0</span></div></div>` : ''}
       <div class="fs-card fs-fade" id="fs-bncard"><div class="fs-lab" style="margin-bottom:9px">Bottleneck</div><div class="fs-bn"><div class="fs-pulse"></div><div><div class="name" id="fs-bn">measuring</div><div class="sub" id="fs-bnsub"></div></div></div></div>
       <div class="fs-card fs-insp fs-fade" id="fs-insp"></div>
       <div class="fs-card fs-list fs-fade" id="fs-list"></div>
@@ -164,6 +165,7 @@
     }
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset && e.target.dataset.a
+      if (a === 'intake') { app.setIntake(Number(e.target.value)); return }
       if (!a || !app.sel) return
       const id = app.sel, s = sim.st[id], S = world.st[id]
       if (a === 'close') return select(null)
@@ -188,6 +190,7 @@
       changed()
       paintInspector()
     }
+    app.setIntake = (v) => { sim.setIntake(v); const o = el('fs-intake-v'); if (o) o.textContent = fmt(v / 1000) + ' t/h'; changed(true) }
     app.setCT = (id, ct) => { sim.setCT(id, ct); changed(true) }
     app.setBuffer = (id, v) => { sim.setBuffer(id, v); changed(true) }
     let fcTimer = null
@@ -200,7 +203,7 @@
       paintForecast()
     }
     function runForecast() {
-      app.forecastRes = FS.forecast(plan, sim.overrides(), { days: 3, warm: 0.4, release: sim.release })
+      app.forecastRes = FS.forecast(plan, sim.overrides(), { days: 3, warm: 0.4, release: sim.release, intake: sim.release === 'takt' ? sim.intake : undefined })
       paintForecast()
     }
     app.forecast = () => { runForecast(); return app.forecastRes }
@@ -284,6 +287,7 @@
       }
       el('fs-win').textContent = span < 3 * 3600 ? `last ${fmt(span / 60)} min` : 'last 4 h'
       el('fs-wip').textContent = sim.wip()
+      if (plan.intake && el('fs-pile')) { const pile = sim.stock(); el('fs-pile').textContent = `${fmt(pile / 1000)} t`; el('fs-pile').style.color = pile > plan.intake ? 'var(--fs-down)' : '' }
       el('fs-lead').innerHTML = `${fmt(sim.leadEw / 60)}<small>min</small>`
       // sparkline of shipments per production hour
       const sn = sim.snaps

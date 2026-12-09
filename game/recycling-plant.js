@@ -11,7 +11,7 @@ FactorySkill.define({
   demand: { perHour: 2400 },
   calendar: { shifts: 2, hoursPerShift: 8, startHour: 6 },
   sizing: { targetUtil: 0.85 },
-  release: 'capacity',
+  intake: { perHour: 9000 },     // kg per production hour off the tipping floor; the player changes it in the HUD
   seed: 7,
   stations: [
     { id: 'tip', name: 'Tipping floor + infeed', machine: 'kitting', ct: 34, cv: 0.15, buffer: 16, input: 'truck', stage: 'mixed',
