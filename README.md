@@ -2,7 +2,7 @@
 
 A free browser game about running a recycling plant. Mixed waste comes in by truck; you size and tune the sorting line so it makes clean bales without jamming. Every number comes from a live discrete event simulation.
 
-Status: Pre-Alpha. Design: [docs/spec.md](docs/spec.md). Task plan with Definition of Done and Checks: [docs/tickets](docs/tickets/README.md).
+Status: Pre-Alpha. Play: https://cristovaoolegario.github.io/recycling-plant/ Design: [docs/spec.md](docs/spec.md). Task plan with Definition of Done and Checks: [docs/tickets](docs/tickets/README.md).
 
 ## Build and check
 
