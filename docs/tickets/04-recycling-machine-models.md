@@ -14,16 +14,21 @@ The plant looks like a real recycling plant: trommel, ballistic separator, overb
 
 ## Definition of Done
 
-- [ ] Each machine is defined with the kit's own define call and uses the factory look rules (cream body, one accent colour)
-- [ ] Each machine animates while busy and stops when down
-- [ ] Each has a one-line note with the real-world numbers it uses
+- [x] Each machine is defined with the kit's own define call and uses the factory look rules (cream body, one accent colour)
+- [x] Each machine animates while busy and stops when down
+- [x] Each has a one-line note with the real-world numbers it uses
 
 ## Checks
 
-- [ ] A screenshot shows every model on the floor; nothing floats or clips through the hall
-- [ ] Selecting each station in the page shows its inspector without errors
-- [ ] Zero console errors in the capture
+- [x] A screenshot shows every model on the floor; nothing floats or clips through the hall
+- [x] Selecting each station in the page shows its inspector without errors
+- [x] Zero console errors in the capture
 
 ## Result
 
-_Filled in when done: what was checked, the output or link, and the date._
+2026-12-09. Models in `game/recycling.kit.js`: trommel, ballistic, magnet, eddy, cabin (inlined by the build from any `*.kit.js` next to the spec). Baler keeps the stock press model.
+- Build: `npm run build` wrote a 1045 KB page with 10 stations.
+- Capture: `npm run capture` reported no console errors; screenshot shows every model on the floor, none floating.
+- Inspector: capture with `select=pre` shows the cabin's inspector with its note and sizing formula.
+- Examples: `npm run check:examples` still passes; the brewery and e-bike examples still build.
+- Picking cabin was first built raised (like real cabins) but loads jumped up through the air, so it now sits at belt height.

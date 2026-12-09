@@ -13,6 +13,9 @@ const rootDir = path.join(here, '..')
 const [specPath, outArg] = process.argv.slice(2)
 if (!specPath) { console.error('usage: node scripts/build.mjs <spec.js> [out.html]'); process.exit(2) }
 const specSrc = fs.readFileSync(specPath, 'utf8')
+// Recycling Plant: every *.kit.js file next to the spec is inlined after the kit (custom machine models)
+const specDir = path.dirname(path.resolve(specPath))
+const kitSrc = fs.readdirSync(specDir).filter((f) => f.endsWith('.kit.js')).sort().map((f) => fs.readFileSync(path.join(specDir, f), 'utf8')).join('\n')
 const { spec, plan } = loadSpecFile(path.resolve(specPath)) // validates the spec and sizes the line before writing anything
 const out = outArg || path.join(path.dirname(specPath), `${spec.id || 'factory'}.html`)
 const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8')
@@ -34,6 +37,7 @@ const html = `<!doctype html>
 <script>${js(read('runtime/des.js'))}</script>
 <script>${js(read('runtime/look.js'))}</script>
 <script>${js(read('runtime/kit.js'))}</script>
+<script>${js(kitSrc)}</script>
 <script>${js(read('runtime/world.js'))}</script>
 <script>${js(read('runtime/app.js'))}</script>
 <script>
