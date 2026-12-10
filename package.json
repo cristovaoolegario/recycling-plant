@@ -19,6 +19,8 @@
     "check:streams": "node scripts/streams-check.mjs game/recycling-plant.js",
     "check:shot": "node scripts/streams-shot.mjs dist/index.html dist/streams.png",
     "check:purity": "node scripts/purity-check.mjs game/recycling-plant.js",
-    "check:purity-live": "node scripts/purity-live.mjs dist/index.html dist/purity.png"
+    "check:purity-live": "node scripts/purity-live.mjs dist/index.html dist/purity.png",
+    "check:money": "node scripts/money-check.mjs game/recycling-plant.js",
+    "check:money-live": "node scripts/money-live.mjs dist/index.html dist/money.png"
   }
 }
