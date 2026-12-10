@@ -35,6 +35,8 @@ jobs:
         run: npm run check:streams
       - name: Headless check (purity and jams)
         run: npm run check:purity
+      - name: Headless check (money)
+        run: npm run check:money
       - name: Research sheet check
         run: npm run check:research
       - name: Build

@@ -111,6 +111,7 @@
         </div>
       </div>
       ${plan.intake ? `<div class="fs-card fs-fade" id="fs-intake"><div class="fs-ctl"><label>Intake</label><input class="fs-range" type="range" data-a="intake" min="${Math.round(plan.intake * 0.2)}" max="${Math.round(plan.intake * 2)}" step="${Math.max(1, Math.round(plan.intake / 100))}" value="${plan.intake}"><output id="fs-intake-v">${fmt(plan.intake / 1000)} t/h</output></div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">Tipping floor pile</span><span class="fs-lab" id="fs-pile">0</span></div></div>` : ''}
+      ${spec.economy ? `<div class="fs-card fs-fade" id="fs-cash"><div class="fs-row"><span class="fs-lab">Cash</span><span class="fs-lab" id="fs-cashrate"></span></div><div class="fs-row" style="margin-top:6px"><span class="fs-big" id="fs-cashv">€0</span></div><div class="fs-ledger">${[['gate', 'Gate fees', 1], ['sales', 'Bale sales', 1], ['landfill', 'Landfill', -1], ['wages', 'Wages', -1], ['running', 'Machines running', -1], ['purchases', 'Machines bought', -1]].map(([k, n, sg]) => `<div><span>${n}</span><b data-l="${k}" class="${sg > 0 ? 'in' : 'out'}">€0</b></div>`).join('')}</div></div>` : ''}
       ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">baled · share · purity</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span><span class="fs-pur" data-q></span></div>` }).join('')}</div>` : ''}
       <div class="fs-card fs-fade" id="fs-bncard"><div class="fs-lab" style="margin-bottom:9px">Bottleneck</div><div class="fs-bn"><div class="fs-pulse"></div><div><div class="name" id="fs-bn">measuring</div><div class="sub" id="fs-bnsub"></div></div></div></div>
       <div class="fs-card fs-insp fs-fade" id="fs-insp"></div>
@@ -157,10 +158,10 @@
       box.classList.add('on')
       box.innerHTML = `<button class="fs-close" data-a="close">close</button><div class="fs-lab">${esc(d.machine)}${d.batch > 1 ? ` · batch ${d.batch}` : ''}${S.I.pm > 1 ? ` · ${S.I.pm} units inside each` : ''}</div>
         <h3>${esc(d.name)}</h3><div class="note">${esc(d.note || '')}</div>
-        <div class="fs-ctl"><label>Machines</label><div class="fs-step"><button data-a="m-">&minus;</button><b>${nPhys}</b><button data-a="m+" ${nPhys >= maxM ? 'disabled title="no more floor space"' : ''}>+</button></div><output>${fmt(capDay)}/d</output></div>
+        <div class="fs-ctl"><label>Machines</label><div class="fs-step"><button data-a="m-">&minus;</button><b>${nPhys}</b><button data-a="m+" ${nPhys >= maxM ? 'disabled title="no more floor space"' : spec.economy && d.buy && sim.money().cash < d.buy ? `disabled title="not enough cash: a machine costs ${eur(d.buy)}"` : spec.economy && d.buy ? `title="buy one for ${eur(d.buy)}"` : ''}>+</button></div><output>${fmt(capDay)}/d</output></div>
         <div class="fs-ctl"><label>Cycle time</label><input class="fs-range" type="range" data-a="ct" min="${(d.ct * 0.4).toFixed(2)}" max="${(d.ct * 1.6).toFixed(2)}" step="${(d.ct / 100).toFixed(3)}" value="${s.ct}"><output data-o="ct">${fmt(s.ct)} s</output></div>
         <div class="fs-ctl"><label>Buffer</label><input class="fs-range" type="range" data-a="buf" min="1" max="${Math.max(20, d.buffer * 3)}" step="1" value="${s.cap}"><output data-o="buf">${s.cap}</output></div>
-        <div class="fs-formula">${esc(d.sizing)}${d.mtbf ? `<br>MTBF ${fmt(d.mtbf / 3600)} h · MTTR ${fmt(d.mttr / 60)} min · failures so far ${s.failures}` : ''}${d.yield < 1 ? `<br>yield ${(d.yield * 100).toFixed(1)} % · scrapped ${s.scrap}` : ''}${d.sort ? `<br><span id="fs-sortline"></span>` : ''}</div>
+        <div class="fs-formula">${esc(d.sizing)}${d.mtbf ? `<br>MTBF ${fmt(d.mtbf / 3600)} h · MTTR ${fmt(d.mttr / 60)} min · failures so far ${s.failures}` : ''}${d.yield < 1 ? `<br>yield ${(d.yield * 100).toFixed(1)} % · scrapped ${s.scrap}` : ''}${d.sort ? `<br><span id="fs-sortline"></span>` : ''}${spec.economy && (d.buy || d.run) ? `<br>machine ${eur(d.buy || 0)} to buy · runs ${eur(d.run || 0)}/h${sim.crew(s) ? ` · crew ${sim.crew(s)} × ${eur(spec.economy.wage)}/h` : ''}` : ''}</div>
         <div class="fs-fc" id="fs-fc"></div>`
       paintForecast()
     }
@@ -212,7 +213,7 @@
       const f = el('fs-fc')
       if (!f) return
       const r = app.forecastRes
-      f.innerHTML = r ? `Forecast, 3 production days, same engine: <b>${fmt(r.perDay)}</b> ${esc(unit)}/day, bottleneck <b>${esc(plan.byId[r.bottleneck].name)}</b>` : app.lastChangeT > -1e8 ? 'Forecasting…' : ''
+      f.innerHTML = r ? `Forecast, 3 production days, same engine: <b>${fmt(r.perDay)}</b> ${esc(unit)}/day, bottleneck <b>${esc(plan.byId[r.bottleneck].name)}</b>${spec.economy ? `, cash <b>${eur(r.cashPerDay)}</b>/day` : ''}` : app.lastChangeT > -1e8 ? 'Forecasting…' : ''
     }
 
     /* ---- picking stations in 3D */
@@ -270,6 +271,9 @@
     }
 
     const spark = []
+    // Recycling Plant (task 10): euros, short form (€1.2k, €450k, €1.25M)
+    const eur = (v) => { const a = Math.abs(v), sg = v < 0 ? '−' : ''; return sg + '€' + (a >= 1e6 ? (a / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'k' : a >= 1e3 ? (a / 1e3).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(a)) }
+    app.eur = eur
     function paintHud(span) {
       if (uiMin) { el('fs-readout').textContent = ''; return }
       const perDay = sim.perDay()
@@ -301,6 +305,17 @@
           q.textContent = pu == null ? '–' : `${(pu * 100).toFixed(0)} %`
           q.style.color = pu == null ? '' : pu >= 0.95 ? 'var(--fs-busy)' : pu >= 0.9 ? 'var(--fs-block)' : 'var(--fs-down)'
         }
+      }
+      if (spec.economy && el('fs-cash')) {
+        const m = sim.money()
+        el('fs-cashv').textContent = eur(m.cash)
+        el('fs-cashv').style.color = m.cash < 0 ? 'var(--fs-down)' : ''
+        for (const k of ['gate', 'sales', 'landfill', 'wages', 'running', 'purchases']) el('fs-cash').querySelector(`[data-l="${k}"]`).textContent = (['gate', 'sales'].includes(k) ? '+' : '−') + eur(m[k]).replace('−', '')
+        // cash per production hour over about the last hour, from the snapshots
+        app.cashHist = (app.cashHist || []).filter((x) => x.t > sim.t - 3600 && x.t <= sim.t)
+        app.cashHist.push({ t: sim.t, c: m.cash })
+        const h0 = app.cashHist[0], dt = sim.t - h0.t
+        el('fs-cashrate').textContent = dt > 300 ? `${eur(((m.cash - h0.c) / dt) * 3600)} / h` : ''
       }
       // Recycling Plant (task 09): live line for the selected sorter
       if (app.sel && el('fs-sortline')) {

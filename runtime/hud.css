@@ -116,3 +116,9 @@ body.fs-film .fs-fade, body.fs-film .fs-target i, body.fs-film .fs-st .bar i { t
 .fs-stream b { font: 600 13px/1 var(--fs-sans); font-variant-numeric: tabular-nums; }
 .fs-stream .fs-lab { text-align: right; }
 .fs-pur { font: 600 11px/1 var(--fs-mono); text-align: right; }
+/* Recycling Plant (task 10): cash and its line items */
+.fs-ledger { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; margin-top: 10px; }
+.fs-ledger div { display: flex; justify-content: space-between; font: 500 11px/1.3 var(--fs-sans); color: var(--fs-mute); }
+.fs-ledger b { font: 600 11px/1.3 var(--fs-mono); font-variant-numeric: tabular-nums; }
+.fs-ledger b.in { color: var(--fs-busy); }
+.fs-ledger b.out { color: var(--fs-ink, inherit); }

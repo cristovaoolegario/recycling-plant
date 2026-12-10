@@ -259,6 +259,13 @@
       this.sink = this.st[plan.sink]
       // Recycling Plant (task 09): share of plastic film in the input; screens that film wraps fail more often with more film
       this.film = opts.film != null ? opts.film : plan.spec.film != null ? plan.spec.film : 0
+      // Recycling Plant (task 10): money. spec.economy gives the gate fee, landfill fee, wage, bale prices by last
+      // station and the purity grades; stations give `buy` (€ per machine), `run` (€ per machine hour) and `crew`.
+      this.eco = plan.spec.economy || null
+      this.cash0 = this.eco ? this.eco.startCash || 0 : 0
+      this.ledger = { gate: 0, sales: 0, salesBy: {}, landfill: 0, wages: 0, running: 0, purchases: 0 }
+      this.bales = { full: 0, downgraded: 0, rejected: 0, rejectedTonnes: 0 }
+      this.accT = 0
       this.sources = this.list.filter((s) => !s.after.length)
       this.intake = opts.intake != null ? opts.intake : plan.intake
       this.releaseInterval = this.intake ? (3600 * plan.perToken) / this.intake : plan.taktToken
@@ -354,7 +361,7 @@
             else parts += 1 + (j.parts || 0)
           }
           main.parts += parts
-          if (main.born < 0) { main.born = this.t; this.started++ }
+          if (main.born < 0) { main.born = this.t; this.started++; if (this.eco) this.ledger.gate += this._t(1) * (this.eco.gateFee || 0) }
           jobs.push(main)
         }
         for (const k of keys) if (k !== '$src') this._kick(this.st[k])
@@ -415,7 +422,7 @@
       sv.done = sv.cycle
       const out = []
       for (const j of sv.jobs) {
-        if (s.yield < 1 && this.r() > s.yield) { s.scrap++; this.scrapped++; continue }
+        if (s.yield < 1 && this.r() > s.yield) { s.scrap++; this.scrapped++; if (this.eco) this.ledger.landfill += this._t(1) * (this.eco.landfill || 0); continue }
         j.stage = s.id
         if (s.split) { // pick the output by share
           let u = this.r(), k = 0
@@ -462,6 +469,7 @@
           this.leadN++
           this.leadEw = this.leadN === 1 ? lt : this.leadEw + (lt - this.leadEw) * 0.02
         }
+        if (this.eco && sv.out.length) this._sell(s, sv.out)
         sv.out = []
       } else {
         const nx = this.st[s.succ], qq = nx.inputs[s.id]
@@ -473,6 +481,56 @@
         if (sv.retire) this._dropServer(sv)
         else this._kick(s)
       }
+    }
+    /** tonnes in n units (the game's unit is kg) */
+    _t(n) { return (n * this.plan.perToken) / 1000 }
+    /** Recycling Plant (task 10): a bale (or container) leaves a last station. A stream with a price is graded by
+     *  purity (the buyer's sample: the mean chance its loads are the right material); a bale below every grade is
+     *  rejected and goes to landfill. A last station without a price (residue) pays the landfill fee. */
+    _sell(s, units) {
+      const e = this.eco, t = this._t(units.length), price = e.prices && e.prices[s.id]
+      if (price == null) { this.ledger.landfill += t * (e.landfill || 0); return }
+      const purity = units.reduce((a, j) => a + (j.pq != null ? j.pq : 1), 0) / units.length
+      const g = (e.grades || [{ min: 0, pay: 1 }]).find((x) => purity >= x.min - 1e-9)
+      const pay = g ? g.pay : 0
+      s.lastBale = { t: this.t, purity, pay, tonnes: t }
+      if (pay > 0) {
+        const v = t * price * pay
+        this.ledger.sales += v
+        this.ledger.salesBy[s.id] = (this.ledger.salesBy[s.id] || 0) + v
+        if (pay >= 1) this.bales.full++
+        else this.bales.downgraded++
+      } else {
+        this.ledger.landfill += t * (e.landfill || 0)
+        this.bales.rejected++
+        this.bales.rejectedTonnes += t
+      }
+    }
+    /** machines installed at a station (a continuous machine holds perMachine places) */
+    machines(s) {
+      if (typeof s === 'string') s = this.st[s]
+      return Math.ceil(s.servers.filter((x) => !x.retire).length / Math.max(1, s.def.perMachine || 1))
+    }
+    /** crew per machine: `crew`, or the pickers of a cabin */
+    crew(s) { const d = s.def; return d.crew != null ? d.crew : d.look && d.look.pickers ? d.look.pickers : 0 }
+    /** book wages and machine running costs up to now (per installed machine, per production hour) */
+    _accrue() {
+      if (!this.eco) return
+      const h = (this.t - this.accT) / 3600
+      this.accT = this.t
+      if (h <= 0) return
+      for (const s of this.list) {
+        const m = this.machines(s)
+        this.ledger.running += h * m * (s.def.run || 0)
+        this.ledger.wages += h * m * this.crew(s) * (this.eco.wage || 0)
+      }
+    }
+    /** cash now, and the ledger behind it (every line item; cash = start + income - costs) */
+    money() {
+      this._accrue()
+      const L = this.ledger
+      const income = L.gate + L.sales, costs = L.landfill + L.wages + L.running + L.purchases
+      return { start: this.cash0, cash: this.cash0 + income - costs, income, costs, ...L, salesBy: { ...L.salesBy }, bales: { ...this.bales } }
     }
     _dropServer(sv) {
       const s = sv.st
@@ -494,6 +552,7 @@
     }
     step(dt) { this.runUntil(this.t + dt) }
     _snap() {
+      this._accrue()
       const snap = { t: this.t, shipped: this.shipped, st: {} }
       for (const s of this.list) snap.st[s.id] = this.totals(s)
       this.snaps.push(snap)
@@ -579,6 +638,8 @@
     setServers(id, n) {
       const s = this.st[id]
       n = Math.max(1, Math.round(n))
+      this._accrue()
+      const before = this.machines(s)
       for (const sv of s.servers) if (sv.retire && s.servers.filter((x) => !x.retire).length < n) sv.retire = false
       let live = s.servers.filter((x) => !x.retire).length
       while (live < n) { this._addServer(s); live++ }
@@ -589,6 +650,8 @@
         else sv.retire = true
         live--
       }
+      // buying a machine costs its price; taking one out gives nothing back
+      if (this.eco) this.ledger.purchases += Math.max(0, this.machines(s) - before) * (s.def.buy || 0)
       this._kick(s)
       this._flush()
     }
@@ -638,7 +701,7 @@
     const sim = new Sim(p, { seed: opts.seed != null ? opts.seed : plan.seed, release: opts.intake ? 'takt' : opts.release, intake: opts.intake, snapEvery: 600 })
     sim.runUntil(warm * plan.daySec)
     sim.resetWindow()
-    const t0 = sim.t, s0 = sim.shipped, scrap0 = sim.scrapped, in0 = sim.started
+    const t0 = sim.t, s0 = sim.shipped, scrap0 = sim.scrapped, in0 = sim.started, m0 = sim.money()
     const sink0 = Object.fromEntries((plan.sinks || [plan.sink]).map((id) => [id, sim.st[id].shipped]))
     sim.runUntil(t0 + days * plan.daySec)
     const span = sim.t - t0
@@ -646,6 +709,7 @@
     const bn = sim.bottleneck(span + 1)
     return {
       perDay: ((sim.shipped - s0) / span) * plan.daySec * plan.perToken,
+      cashPerDay: ((sim.money().cash - m0.cash) / span) * plan.daySec, // Recycling Plant (task 10)
       inPerDay: ((sim.started - in0) / span) * plan.daySec * plan.perToken,
       perSink: Object.fromEntries((plan.sinks || [plan.sink]).map((id) => [id, ((sim.st[id].shipped - sink0[id]) / span) * plan.daySec * plan.perToken])),
       scrapPerDay: ((sim.scrapped - scrap0) / span) * plan.daySec * plan.perToken,

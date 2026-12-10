@@ -70,6 +70,28 @@ Seasonal contracts move these by up to ±10 points, for example more cardboard a
 | Landfill tax, UK from 1 Apr 2026 | £130.75/t | 153 | GOV.UK [8] |
 | Landfill cost used for residue | | 120 | **typical**: below UK gate fee plus tax (€183) because the game region is generic and many EU countries charge less. Still high enough that dumping everything loses money |
 | Purity grades | ≥ 95% full price, 90 to 95% at 70%, < 90% rejected (pays landfill) | **typical**: buyer bale specs exist (APR) but are per material; to be refined |
+| Processing fee paid to the MRF per tonne received | $75 to 80/t | 70 | Austin pays Balcones \$75/t, Titus quotes \$80/t (Oregon DEQ report, 2020) [9]. Game calls it the gate fee |
+| MRF processing cost, all in | about $95/t (2018) | (check only) | Oregon DEQ report [9]; The Recycling Partnership assumes \$100/t [10]. The game's running costs land near €60/t because machine purchases and depreciation are counted separately |
+| Electricity use | 4.7 to 7.8 kWh per tonne in | 6 kWh/t at €0.15/kWh | Pressley et al. 2015 [11]; the electricity price is **typical** for EU industry. It comes to about €1/t, so it is folded into machine running costs |
+
+## Machines
+
+| Machine | Buy € | Running €/h | Crew | Source / reason |
+|---|---|---|---|---|
+| Whole new MRF, equipment only | $10 to 20 million | | | Oregon DEQ report [9]. The game prices single machines; belts, building and controls are not charged |
+| AI picking robot (later tech) | $300,000 each | | | Yale model via AMP [10] |
+| Infeed (loader and metering bin) | 300,000 | 45 | 1 | **typical**: loader fuel and upkeep, one loader driver |
+| Bag opener | 180,000 | 20 | 0 | **typical** |
+| Picking cabin | 150,000 | 10 | crew = pickers | **typical**: the cabin itself is cheap; the cost is the pickers |
+| Trommel screen | 550,000 | 40 | 0 | **typical**: big drive, film cutting downtime |
+| Ballistic separator | 350,000 | 25 | 0 | **typical** |
+| Overband magnet | 80,000 | 8 | 0 | **typical** |
+| Eddy current separator | 250,000 | 20 | 0 | **typical** |
+| Optical (NIR) sorter | 450,000 | 35 | 0 | **typical**: air compressor power and upkeep |
+| Two-ram baler | 500,000 | 30 | 1 | **typical**: wire, upkeep, one baler operator |
+| Residue compactor | 120,000 | 12 | 0 | **typical** |
+
+All machine prices are **typical**: no list prices are published, so they are set so that a full line costs a few million euros (well under the \$10 to 20 million for a whole plant) and so that the running costs add up to about €60/t at rated load.
 
 ## People
 
@@ -78,6 +100,8 @@ Seasonal contracts move these by up to ±10 points, for example more cardboard a
 | Pickers per cabin | 2 to 6 | **typical**: matches the cabin model |
 | Picks per picker | about 30 per minute | **typical**: no reliable public figure was found; to be checked in task 15 |
 | Shift | 2 × 8 h | factory-skill default; the game contract is one shift |
+| Sorter (picker) wage | £2,255 a month at 38 h a week, about £13.70/h = €16/h | WageIndicator UK, refuse sorters [12] |
+| Wage cost to the plant | €21/h per worker | **typical**: the wage above plus about 30% employer costs |
 
 ## Sources
 
@@ -89,3 +113,7 @@ Seasonal contracts move these by up to ±10 points, for example more cardboard a
 6. Resource Recycling, "Bale pricing diverges for August" (2026-08-18): https://resource-recycling.com/recycling/2026/08/18/bale-pricing-diverges-for-august/
 7. WRAP, UK gate fees report 2024-25: https://www.wrap.ngo/resources/report/uk-gate-fees-report-2024-25
 8. GOV.UK, landfill tax rates from 1 April 2026: https://www.gov.uk/government/publications/landfill-tax-rates-for-2026-to-2027/landfill-tax-increase-in-rates-from-1-april-2026
+9. Oregon DEQ, Recycling Steering Committee, processing alternatives report (2020): https://www.oregon.gov/deq/recycling/Documents/RSCprocAlternativesRep.pdf
+10. AMP via endwaste, "AI waste sorting cost: what MRF operators actually pay" (2026-11-12): https://endwaste.io/2026/11/12/ai-waste-sorting-cost-what-mrf-operators-actually-pay-and-get-back/
+11. Pressley et al. (2015), "Analysis of material recovery facilities for use in life-cycle assessment", Waste Management: https://www.osti.gov/scitech/biblio/22443617
+12. WageIndicator, refuse sorters, UK (2026): https://wageindicator.org/en-gb/work-in-uk/role-and-pay/refuse-sorters
