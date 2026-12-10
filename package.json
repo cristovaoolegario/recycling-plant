@@ -12,6 +12,7 @@
     "build": "mkdir -p dist && node scripts/build.mjs game/recycling-plant.js dist/index.html",
     "capture": "node scripts/capture.mjs dist/index.html dist/screenshot.png --query assemble=0",
     "check:examples": "for d in examples/*/; do node scripts/check.mjs $d/spec.js > /dev/null || exit 1; done && echo examples ok",
-    "check:intake": "node scripts/intake-check.mjs game/recycling-plant.js"
+    "check:intake": "node scripts/intake-check.mjs game/recycling-plant.js",
+    "check:visual": "node scripts/visual-check.mjs dist/index.html"
   }
 }
