@@ -5,6 +5,8 @@
  * URL options: ?intro=1 types the prompt and assembles the factory,
  * ?speed=60, ?seed=3, ?release=takt, ?select=<station>, ?film=1 (no clock:
  * window.__film.step(dt) drives every frame), ?ui=0 hides the HUD.
+ * Recycling Plant (task 11): ?contract=<id> plays that contract (default: the first one), ?contract=0 runs the
+ * plant freely with no contract; in a contract ?speed=N starts at Nx.
  */
 ;(function (root) {
   'use strict'
@@ -29,6 +31,9 @@
   function boot(spec) {
     if (Q.get('seed')) spec.seed = Number(Q.get('seed'))
     if (Q.get('release')) spec.release = Q.get('release')
+    // Recycling Plant (task 11): a contract changes the plant for one shift (mix, film, intake, start cash)
+    const contract = FS.contracts && FS.contracts.length && spec.economy && Q.get('contract') !== '0' ? FS.contracts.find((c) => c.id === Q.get('contract')) || FS.contracts[0] : null
+    if (contract) { spec = FS.withContract(spec, contract); FS.spec = spec }
     const plan = FS.plan(spec)
     const sim = new FS.Sim(plan)
     const film = Q.get('film') === '1'
@@ -48,12 +53,16 @@
     sim.runUntil(Math.min(2, warm * 0.6) * 3600)
     sim.resetWindow()
     sim.runUntil(warm * 3600)
+    if (contract) FS.startContract(sim, contract)
 
     const base = niceSpeed(plan.taktToken * 1.6)
+    // in a contract 1x is the speed at which the shift lasts `realMinutes` (48 production seconds per second)
+    const k1 = contract ? FS.shiftSpeed(contract) : 1
     const app = {
-      plan, sim, look, world, spec, film,
-      speed: Number(Q.get('speed')) || base, speeds: [1, base, niceSpeed(base * 5), niceSpeed(base * 25)].filter((v, i, a) => a.indexOf(v) === i),
-      paused: false, sel: Q.get('select') || null, t: 0, assembleT: 0, assembleLen: Q.get('build') ? Number(Q.get('build')) : Q.get('assemble') === '0' ? 0.001 : Q.get('intro') === '1' ? 5.5 : 2.6, introLen: Q.get('intro') === '1' ? 3.4 : 0,
+      plan, sim, look, world, spec, film, contract, k1,
+      speed: contract ? k1 * (Number(Q.get('speed')) || 1) : Number(Q.get('speed')) || base,
+      speeds: contract ? [k1, k1 * 2, k1 * 4] : [1, base, niceSpeed(base * 5), niceSpeed(base * 25)].filter((v, i, a) => a.indexOf(v) === i),
+      paused: !!contract, phase: contract ? 'brief' : 'free', result: null, realSec: 0, sel: Q.get('select') || null, t: 0, assembleT: 0, assembleLen: Q.get('build') ? Number(Q.get('build')) : Q.get('assemble') === '0' ? 0.001 : Q.get('intro') === '1' ? 5.5 : 2.6, introLen: Q.get('intro') === '1' ? 3.4 : 0,
       bn: null, bnStable: null, forecastRes: null, lastChangeT: -1e9,
     }
     root.factory = app
@@ -98,6 +107,7 @@
     const frame = $(`<div class="fs-frame"><div class="fs-corner tl"><b>${spec.fig || 'Factory skill'}</b> &nbsp;·&nbsp; ${esc(spec.kicker || 'live discrete event simulation')}</div><div class="fs-corner tr">${esc(spec.title)}</div><div class="fs-corner bl">click a station to change it &nbsp;·&nbsp; drag to orbit</div><div class="fs-corner br" id="fs-readout"></div></div>`)
     const prompt = $(`<div class="fs-prompt"><span class="chev">&gt;</span><span class="q"></span><span class="caret"></span><span class="send">&#8593;</span></div>`)
     const panel = $(`<div class="fs-panel">
+      ${contract ? `<div class="fs-card fs-fade" id="fs-contract"><div class="fs-row"><span class="fs-lab">Contract</span><span class="fs-lab" id="fs-left"></span></div><div class="fs-cname">${esc(contract.title)}</div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">buyer purity ${Math.round(contract.purity * 100)} %</span><span class="fs-lab" id="fs-budget"></span></div></div>` : ''}
       <div class="fs-card fs-fade" id="fs-kpi">
         <div class="fs-row"><span class="fs-lab">Throughput</span><span class="fs-lab" id="fs-pct"></span></div>
         <div class="fs-row" style="margin-top:8px"><span class="fs-big" id="fs-tp">0<small>${esc(unit)} / day</small></span></div>
@@ -112,18 +122,22 @@
       </div>
       ${plan.intake ? `<div class="fs-card fs-fade" id="fs-intake"><div class="fs-ctl"><label>Intake</label><input class="fs-range" type="range" data-a="intake" min="${Math.round(plan.intake * 0.2)}" max="${Math.round(plan.intake * 2)}" step="${Math.max(1, Math.round(plan.intake / 100))}" value="${plan.intake}"><output id="fs-intake-v">${fmt(plan.intake / 1000)} t/h</output></div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">Tipping floor pile</span><span class="fs-lab" id="fs-pile">0</span></div></div>` : ''}
       ${spec.economy ? `<div class="fs-card fs-fade" id="fs-cash"><div class="fs-row"><span class="fs-lab">Cash</span><span class="fs-lab" id="fs-cashrate"></span></div><div class="fs-row" style="margin-top:6px"><span class="fs-big" id="fs-cashv">€0</span></div><div class="fs-ledger">${[['gate', 'Gate fees', 1], ['sales', 'Bale sales', 1], ['landfill', 'Landfill', -1], ['wages', 'Wages', -1], ['running', 'Machines running', -1], ['purchases', 'Machines bought', -1]].map(([k, n, sg]) => `<div><span>${n}</span><b data-l="${k}" class="${sg > 0 ? 'in' : 'out'}">€0</b></div>`).join('')}</div></div>` : ''}
-      ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">baled · share · purity</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span><span class="fs-pur" data-q></span></div>` }).join('')}</div>` : ''}
+      ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">${contract ? 'good / target · share · purity' : 'baled · share · purity'}</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span><span class="fs-pur" data-q></span></div>` }).join('')}</div>` : ''}
       <div class="fs-card fs-fade" id="fs-bncard"><div class="fs-lab" style="margin-bottom:9px">Bottleneck</div><div class="fs-bn"><div class="fs-pulse"></div><div><div class="name" id="fs-bn">measuring</div><div class="sub" id="fs-bnsub"></div></div></div></div>
       <div class="fs-card fs-insp fs-fade" id="fs-insp"></div>
       <div class="fs-card fs-list fs-fade" id="fs-list"></div>
     </div>`)
-    const speedBar = $(`<div class="fs-speed">${app.speeds.map((s) => `<button class="fs-btn" data-s="${s}">${s}x</button>`).join('')}<button class="fs-btn" data-s="0">||</button><span class="fs-clock" id="fs-clock"></span></div>`)
+    const xLabel = (s) => `${FS.fmt(s / k1)}x`
+    const speedBar = contract
+      ? $(`<div class="fs-speed"><button class="fs-btn" data-s="0">||</button>${app.speeds.map((s) => `<button class="fs-btn" data-s="${s}">${xLabel(s)}</button>`).join('')}<span class="fs-clock" id="fs-clock"></span></div>`)
+      : $(`<div class="fs-speed">${app.speeds.map((s) => `<button class="fs-btn" data-s="${s}">${s}x</button>`).join('')}<button class="fs-btn" data-s="0">||</button><span class="fs-clock" id="fs-clock"></span></div>`)
     if (ui) { if (uiMin) document.body.append(frame, prompt); else document.body.append(frame, prompt, panel, speedBar) }
     const el = (id) => document.getElementById(id)
     prompt.querySelector('.q').textContent = app.introLen ? '' : spec.prompt
     speedBar.addEventListener('click', (e) => {
       const s = e.target.dataset && e.target.dataset.s
       if (s == null) return
+      if (app.phase === 'brief' || app.phase === 'over') return // the shift has not started, or has ended
       if (s === '0') app.paused = !app.paused
       else { app.speed = Number(s); app.paused = false }
       paintSpeed()
@@ -231,7 +245,7 @@
 
     /* ---- the frame loop */
     let hudT = 0
-    function frameStep(dt) {
+    function frameStep(dt, simDt = dt) {
       app.t += dt
       // intro: type the prompt, then the factory assembles itself
       if (app.introLen && app.t < app.introLen + 0.3) {
@@ -245,7 +259,14 @@
       const running = af >= 1
       if (running && app.hudAuto) { app.hudAuto = false; setTimeout(() => app.showHud(true), 0) }
       for (const im of Object.values(world.stageMesh)) im.visible = running
-      if (running && !app.paused) sim.step(dt * app.speed)
+      if (running && !app.paused) {
+        if (contract) {
+          // never run past the end of the shift; count the real seconds the shift has been playing
+          const d = Math.min(simDt * app.speed, sim.shift.end - sim.t)
+          if (d > 0) { sim.step(d); app.realSec += d / app.speed }
+          if (sim.t >= sim.shift.end - 1e-6) endShift()
+        } else sim.step(dt * app.speed)
+      }
       if (camAnim) {
         camAnim.t += dt
         const k = FS.Kit.ease(Math.min(1, camAnim.t / camAnim.dur))
@@ -279,7 +300,15 @@
       const perDay = sim.perDay()
       const c = sim.clock()
       el('fs-readout').textContent = `day ${c.day} · ${String(c.hh).padStart(2, '0')}:${String(c.mm).padStart(2, '0')} · shift ${c.shift}`
-      el('fs-clock').textContent = `${String(c.hh).padStart(2, '0')}:${String(c.mm).padStart(2, '0')} · ${app.paused ? 'paused' : app.speed + 'x'}`
+      if (contract) {
+        const left = Math.max(0, sim.shift.end - sim.t), hh = Math.floor(left / 3600), mm = Math.floor((left % 3600) / 60)
+        const lab = `${hh}:${String(mm).padStart(2, '0')} h left`
+        el('fs-clock').textContent = `${lab} · ${app.phase === 'over' ? 'shift over' : app.paused ? 'paused' : xLabel(app.speed)}`
+        el('fs-left').textContent = app.phase === 'over' ? 'shift over' : `${lab} · ${Math.ceil(left / k1 / 60)} min at 1x`
+        const m = sim.money(), lim = m.start - (contract.budget || 0)
+        el('fs-budget').textContent = `keep cash ≥ ${eur(lim)}`
+        el('fs-budget').style.color = m.cash < lim ? 'var(--fs-down)' : ''
+      } else el('fs-clock').textContent = `${String(c.hh).padStart(2, '0')}:${String(c.mm).padStart(2, '0')} · ${app.paused ? 'paused' : app.speed + 'x'}`
       if (span > 1800) {
         el('fs-tp').firstChild.nodeValue = fmt(perDay)
         const pct = perDay / plan.perDay
@@ -298,7 +327,9 @@
         for (const x of xs) {
           const row = el('fs-streams').querySelector(`[data-stream="${x.id}"]`)
           if (!row) continue
-          row.querySelector('[data-t]').textContent = `${fmt(x.kg / 1000)} t`
+          const tg = contract && contract.targets[x.id]
+          row.querySelector('[data-t]').textContent = tg != null ? `${fmt(x.okTonnes)} / ${fmt(tg)} t` : `${fmt(x.kg / 1000)} t`
+          row.querySelector('[data-t]').style.color = tg != null && x.okTonnes >= tg ? 'var(--fs-busy)' : ''
           row.querySelector('[data-p]').textContent = tot ? `${Math.round((x.kg / tot) * 100)} %` : ''
           // Recycling Plant (task 09): rolling purity of the stream (wrong items the sorters let through)
           const q = row.querySelector('[data-q]'), pu = x.rejects ? null : sim.purity(x.sink)
@@ -374,17 +405,80 @@
     } else {
       let last = performance.now()
       const loop = (now) => {
-        const dt = Math.min(0.05, (now - last) / 1000)
+        const raw = (now - last) / 1000
+        const dt = Math.min(0.05, raw)
         last = now
-        if (!document.hidden) frameStep(dt)
+        // a contract shift runs on real time (a slow frame does not slow the shift); visuals still step at most 50 ms.
+        // Time while the tab is hidden does not count (see visibilitychange below); 10 s caps a stalled machine.
+        app.frames = (app.frames || 0) + 1
+        if (!document.hidden) frameStep(dt, contract ? Math.min(10, raw) : dt)
         requestAnimationFrame(loop)
       }
       requestAnimationFrame(loop)
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) last = performance.now() })
     }
     // fade the HUD in after the factory has assembled
     for (const c of document.querySelectorAll('.fs-card.fs-fade')) c.classList.add('fs-hidden')
     app.hudAuto = true
     app.showHud = (on) => document.querySelectorAll('.fs-card.fs-fade').forEach((c) => c.classList.toggle('fs-hidden', !on))
+
+    /* ---- Recycling Plant (task 11): the contract brief, the start of the shift, and the result */
+    const nameOf = (k) => ({ glassFines: 'glass and fines' })[k] || k.replace(/([A-Z])/g, ' $1').toLowerCase()
+    const streamName = (id) => ((spec.streams || []).find((x) => x.id === id) || { name: id }).name
+    const overlay = $(`<div class="fs-over"><div class="fs-card fs-dlg" id="fs-dlg"></div></div>`)
+    const goTo = (id) => { const q = new URLSearchParams(root.location.search); q.set('contract', id); root.location.search = q.toString() }
+    app.goTo = goTo
+    app.startShift = () => {
+      if (app.phase !== 'brief') return
+      app.phase = 'play'
+      app.paused = false
+      app.startedAt = performance.now()
+      overlay.remove()
+      paintSpeed()
+    }
+    function endShift() {
+      if (app.phase === 'over') return
+      app.phase = 'over'
+      app.paused = true
+      app.endedAt = performance.now()
+      app.wallSec = app.startedAt != null ? (app.endedAt - app.startedAt) / 1000 : null
+      app.result = FS.shiftResult(plan, sim, contract)
+      paintSpeed()
+      if (!ui) return
+      const r = app.result, i = FS.contracts.indexOf(contract), next = FS.contracts[i + 1]
+      el2(overlay).innerHTML = `<div class="fs-lab">End of shift · ${esc(contract.title)}</div>
+        <h2 class="${r.win ? 'win' : 'lose'}">${r.win ? 'Contract met' : 'Contract missed'}</h2>
+        <ul class="fs-reasons">${r.reasons.map((x) => `<li class="${x.startsWith('met') ? 'ok' : 'no'}">${esc(x.replace(/^(met|missed): /, '').replace(/^./, (ch) => ch.toUpperCase()))}</li>`).join('')}</ul>
+        <div class="fs-acts"><button class="fs-btn" data-a="retry">Retry</button>${next ? `<button class="fs-btn go" data-a="next">Next: ${esc(next.title)}</button>` : ''}</div>`
+      document.body.append(overlay)
+    }
+    app.endShift = endShift
+    const el2 = (o) => o.querySelector('#fs-dlg')
+    overlay.addEventListener('click', (e) => {
+      const a = e.target.dataset && e.target.dataset.a
+      if (a === 'start') app.startShift()
+      if (a === 'retry') goTo(contract.id)
+      if (a === 'next') goTo(FS.contracts[FS.contracts.indexOf(contract) + 1].id)
+    })
+    if (contract) {
+      if (!ui) app.startShift()
+      else {
+        const per = contract.trucks || []
+        const delivered = per.reduce((a, t) => a + Math.ceil(((t.to - (t.from || 0)) * 60) / t.every - 1e-9) * t.tonnes, 0)
+        el2(overlay).innerHTML = `<div class="fs-lab">Contract ${FS.contracts.indexOf(contract) + 1} of ${FS.contracts.length}</div>
+          <h2>${esc(contract.title)}</h2><p>${esc(contract.brief || '')}</p>
+          <div class="fs-facts">
+            <div><span class="fs-lab">Shift</span><b>${fmt(contract.hours || 8)} h · about ${fmt(contract.realMinutes || 10)} min at 1x</b></div>
+            <div><span class="fs-lab">Trucks</span><b>${per.map((t) => `${fmt(t.tonnes)} t every ${fmt(t.every)} min`).join(', ')} · ${fmt(delivered)} t by truck, plus ${fmt(contract.pile || 0)} t already on the floor</b></div>
+            <div><span class="fs-lab">Mix</span><b>${Object.entries(spec.mix || {}).map(([k, v]) => `${nameOf(k)} ${Math.round(v * 100)} %`).join(' · ')}</b></div>
+            <div><span class="fs-lab">Targets</span><b>${Object.entries(contract.targets).map(([k, v]) => `${esc(streamName(k))} ${fmt(v)} t`).join(' · ')}</b></div>
+            <div><span class="fs-lab">Buyer purity</span><b>bales count only at ${Math.round(contract.purity * 100)} % or better</b></div>
+            <div><span class="fs-lab">Budget</span><b>start with ${eur(sim.money().start)}, spend at most ${eur(contract.budget || 0)}</b></div>
+          </div>
+          <div class="fs-acts"><button class="fs-btn go" data-a="start">Start shift</button></div>`
+        document.body.append(overlay)
+      }
+    }
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]) }
 })(typeof globalThis !== 'undefined' ? globalThis : window)
