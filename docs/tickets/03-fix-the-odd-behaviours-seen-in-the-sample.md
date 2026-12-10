@@ -43,5 +43,5 @@ The person confirms on the live page once this is merged. Not in CI: the check n
 
 `npm run check:visual` now also counts token frames whose route segment cuts across (more than 0.3 m in both x and z over more than 1 m) at 300x:
 - before: `off-belt moves at 300x 26980 of 684872 token frames`, which fails
-- after: `off-belt moves at 300x 6 of 686630 token frames`, which passes (the limit is 0.1%)
+- after: `off-belt moves at 300x 0 of 686630 token frames`, which passes (the limit is 0.1%)
 - the same measure at 1x over two real minutes: 0 of 91,077 token frames
