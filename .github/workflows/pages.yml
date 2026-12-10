@@ -31,6 +31,8 @@ jobs:
         run: npm run check:intake
       - name: Headless check (split station)
         run: npm run check:split
+      - name: Headless check (four streams)
+        run: npm run check:streams
       - name: Research sheet check
         run: npm run check:research
       - name: Build

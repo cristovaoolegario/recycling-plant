@@ -58,7 +58,33 @@
       preds.forEach((p, i) => walk(p, i === 0 ? l : ++nextLane))
     }
     const chainLen = (s) => 1 + (s.after.length ? Math.max(...s.after.map((p) => chainLen(byId[p]))) : 0)
-    walk(byId[plan.sink], 0)
+    if (!plan.hasSplit) walk(byId[plan.sink], 0)
+    else {
+      // Recycling Plant (task 08): a line with splits is laid out from its start. Columns follow the depth from
+      // the source; the longest chain stays on the main row and every other output goes on a row behind it,
+      // sharing a row with other outputs where their columns do not overlap.
+      const Dmax = Math.max(...st.map((s) => s.depth))
+      for (const s of st) height[s.id] = Dmax - s.depth
+      const len = {}
+      const fwd = (s) => len[s.id] != null ? len[s.id] : (len[s.id] = 1 + (s.succs.length ? Math.max(...s.succs.map((n) => fwd(byId[n]))) : 0))
+      const main = (s) => s.succs.length ? [...s.succs].sort((a, b) => fwd(byId[b]) - fwd(byId[a]) || (s.shares ? s.shares[b] - s.shares[a] : 0))[0] : null
+      const used = []
+      const pending = []
+      const chainCols = (id) => { const out = []; let c = byId[id]; while (c && lane[c.id] == null) { out.push(c.depth); const m = main(c); c = m ? byId[m] : null } return out }
+      const assign = (id, l) => {
+        let c = byId[id]
+        while (c && lane[c.id] == null) {
+          lane[c.id] = l;
+          (used[l] = used[l] || new Set()).add(c.depth)
+          const m = main(c)
+          for (const o of c.succs) if (o !== m) pending.push(o)
+          c = m ? byId[m] : null
+        }
+      }
+      const place = (id) => { const cols = chainCols(id); let l = 0; while (used[l] && cols.some((c) => used[l].has(c))) l++; assign(id, l) }
+      for (const s of st) if (!s.after.length) place(s.id)
+      while (pending.length) { pending.sort((a, b) => byId[a].depth - byId[b].depth); const id = pending.shift(); if (lane[id] == null) place(id) }
+    }
 
     // footprints from a prototype of each machine; room is left for `reserve` more machines
     const info = {}
@@ -439,25 +465,36 @@
       // receiving racks along the left wall, shipping lanes along the right
       K.rack(g, b.x0 + 1.8, cz - D * 0.18, 2.6, 1.1, 3, 1.35, 0.8, 4).rotation.y = Math.PI / 2
       K.rack(g, b.x0 + 1.8, cz + D * 0.18, 2.6, 1.1, 3, 1.35, 0.75, 5).rotation.y = Math.PI / 2
-      // shipping: pallets that fill as units ship
-      const sink = this.st[this.plan.sink]
-      const so = this._w(sink, sink.outPort)
-      const shipX = Math.min(b.x1 - 2.4, so.x + 3.2 * sink.dir), shipZ = so.z
-      const ship = K.group(this.root, shipX, 0, shipZ)
-      this.shipAt = V(shipX, 0.3, shipZ)
-      K.conveyor(this.root, [V(so.x, 0, so.z), V(shipX - 0.9 * Math.sign(shipX - so.x || 1), 0, so.z)], { y: BELT_Y })
-      this.shipPallets = []
-      for (let i = 0; i < 3; i++) {
-        const p = K.group(ship, 0.4 * Math.sign(shipX - so.x || 1), 0, (i - 1) * 1.5)
-        K.pallet(p, 0, 0, 0)
-        this.shipPallets.push(p)
+      // shipping: pallets that fill as units ship, one spot per last station (Recycling Plant task 08: one per stream)
+      this.ships = {}
+      const plan = this.plan
+      for (const id of plan.sinks || [plan.sink]) {
+        const S = this.st[id], so = this._w(S, S.outPort)
+        const sh = { id, pallets: [], n: 0 }
+        const pg = K.group(this.root)
+        if (!plan.hasSplit || S.I.row === 0) {
+          // end of the main line: pallets to the right, as in the factory skill
+          const shipX = Math.min(b.x1 - 2.4, so.x + 3.2 * S.dir), shipZ = so.z, sg = Math.sign(shipX - so.x || 1)
+          K.conveyor(this.root, [V(so.x, 0, so.z), V(shipX - 0.9 * sg, 0, so.z)], { y: BELT_Y })
+          for (let i = 0; i < 3; i++) sh.pallets.push(V(shipX + 0.4 * sg, 0, shipZ + (i - 1) * 1.5))
+          sh.at = V(shipX, 0.3, shipZ)
+        } else {
+          // an output row behind the main line: the belt turns back and bales stack on pallets behind the station
+          const W = S.I.W, D = S.I.D, zb = -D / 2 - 1.1
+          const pts = [V(W / 2, 0, S.zs), V(W / 2 + 0.45, 0, S.zs), V(W / 2 + 0.45, 0, zb), V(W / 2 - 0.5, 0, zb)].map((p) => { const w = this._w(S, p); return V(w.x, 0, w.z) })
+          K.conveyor(this.root, pts, { y: BELT_Y })
+          for (let i = 0; i < 3; i++) { const w = this._w(S, V(W / 2 - 1.3 - i * 1.5, 0, zb)); sh.pallets.push(V(w.x, 0, w.z)) }
+          sh.at = sh.pallets[1].clone()
+        }
+        for (const pp of sh.pallets) { const p = K.group(pg, pp.x, 0, pp.z); K.pallet(p, 0, 0, 0) }
+        const geo = K.product(plan.spec.stages && plan.spec.stages[plan.byId[id].stage] || { shape: 'box', color: '#c49a63' })
+        sh.fill = new T.InstancedMesh(geo, this.shipBoxMat || (this.shipBoxMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })), 3 * 16)
+        sh.fill.castShadow = true
+        sh.fill.count = 0
+        pg.add(sh.fill)
+        this.ships[id] = sh
       }
-      this.shipBoxGeo = K.product(this.plan.spec.stages && this.plan.spec.stages[this.plan.byId[this.plan.sink].stage] || { shape: 'box', color: '#c49a63' })
-      this.shipBoxMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
-      this.shipFill = new T.InstancedMesh(this.shipBoxGeo, this.shipBoxMat, 3 * 16)
-      this.shipFill.castShadow = true
-      this.shipFill.count = 0
-      ship.add(this.shipFill)
+      this.shipAt = this.ships[plan.sink].at
       // office corner at the back right: glass box, desks, people
       const ox = b.x1 - 4.2, oz = b.z0 + 2.6
       const office = K.group(g, ox, 0, oz)
@@ -563,7 +600,7 @@
       occ.push([b.x1 - 7.6, b.x1, b.z0, b.z0 + 5]) // office
       occ.push([b.x0, b.x0 + 3.4, b.z0, b.z1]) // receiving racks
       occ.push([b.x0, b.x1, b.z1 - 4.2, b.z1]) // walkway + AMR loop
-      if (this.shipAt) occ.push([this.shipAt.x - 2.5, this.shipAt.x + 2.5, this.shipAt.z - 3, this.shipAt.z + 3])
+      for (const sh of Object.values(this.ships || {})) for (const p of sh.pallets) occ.push([p.x - 1.6, p.x + 1.6, p.z - 1.6, p.z + 1.6])
       const free = (x0, x1, z0, z1) => !occ.some((o) => x1 > o[0] && x0 < o[1] && z1 > o[2] && z0 < o[3])
       const g = K.group(this.root)
       const r = FS.rng(77)
@@ -734,7 +771,7 @@
         let path = []
         if ((L.type === 'w' || L.type === 'o') && S) {
           path = this._outPath(S, L)
-          if (L.st !== this.plan.sink && S.scrapAt) {
+          if (!this.ships[L.st] && S.scrapAt) {
             const sp = S.scrapAt, y = BELT_Y
             path.push(this._w(S, V(sp.x, y, S.zs)), this._w(S, V(sp.x, y, sp.z)), this._w(S, sp))
           }
@@ -743,7 +780,7 @@
         v.route = new Route([...this._rest(v), ...path])
         v.d = 0
         v.goal = v.route.len
-        if (L.st === this.plan.sink && (L.type === 'w' || L.type === 'o')) this._shipped = (this._shipped || 0) + 1
+        if (this.ships[L.st] && (L.type === 'w' || L.type === 'o')) { this.ships[L.st].n++; this._shipped = (this._shipped || 0) + 1 }
       }
     }
 
@@ -824,6 +861,14 @@
       for (let i = 1; i < R.p.length; i++) if (R.c[i] > v.d + 1e-6) pts.push(R.p[i].clone())
       return pts
     }
+    /** Recycling Plant (task 08): the next station after `id` on the way to station X (lines may split) */
+    _toward(id, X) {
+      const d = this.plan.byId[id]
+      if (!d) return null
+      const reach = (this._reach = this._reach || {})
+      const r = (n) => reach[n] || (reach[n] = new Set((this.plan.byId[n].succs || [this.plan.byId[n].succ].filter(Boolean)).flatMap((m) => [m, ...r(m)])))
+      return (d.succs || [d.succ].filter(Boolean)).find((n) => n === X || r(n).has(X)) || null
+    }
     /** Recycling Plant (task 03b): belt path from a token's last sim location to the out port of station X */
     _pathToOut(L, X) {
       const pts = []
@@ -833,7 +878,7 @@
       else pts.push(this._w(this.st[id], this.st[id].inPort), this._w(this.st[id], this.st[id].outPort))
       let guard = 0
       while (id !== X && guard++ < 64) {
-        const nx = this.plan.byId[id].succ
+        const nx = this._toward(id, X)
         if (!nx) return []
         const E = this.edges[id + '>' + nx]
         if (E) pts.push(...E.route.p)
@@ -847,8 +892,12 @@
     _pathToIn(L, S, m) {
       if (L.st === S.id) return L.type === 'q' ? this._inPath(S, m) : []
       let id = L.st, guard = 0
-      while (id && this.plan.byId[id] && this.plan.byId[id].succ !== S.id && guard++ < 64) id = this.plan.byId[id].succ
-      if (!id || !this.plan.byId[id] || this.plan.byId[id].succ !== S.id) return []
+      while (guard++ < 64) {
+        const nx = this._toward(id, S.id)
+        if (!nx) return []
+        if (nx === S.id) break
+        id = nx
+      }
       const E = this.edges[id + '>' + S.id]
       return [...this._pathToOut(L, id), ...(E ? E.route.p : []), ...this._inPath(S, m)]
     }
@@ -896,17 +945,20 @@
       for (const id of dead) this.vis.delete(id)
       for (const im of Object.values(this.stageMesh)) im.instanceMatrix.needsUpdate = true
       // shipping pallets fill up and get taken away
-      const shipped = this._shipped || 0
       const per = 12
-      const n = shipped % (per * 3)
-      this.shipFill.count = n
-      for (let i = 0; i < n; i++) {
-        const pi = Math.floor(i / per), k = i % per
-        const p = this.shipPallets[pi]
-        this._m.compose(V(p.position.x - 0.3 + (k % 2) * 0.6, 0.14 + Math.floor(k / 4) * 0.42, p.position.z - 0.33 + (Math.floor(k / 2) % 2) * 0.66), this._q.identity(), this._s.setScalar(0.85))
-        this.shipFill.setMatrixAt(i, this._m)
+      for (const sh of Object.values(this.ships)) {
+        // pallets follow what the sim has shipped at this last station, so they stay right at any speed
+        const done = this.sim.st[sh.id] ? this.sim.st[sh.id].shipped : sh.n
+        const n = done % (per * 3)
+        sh.fill.count = n
+        for (let i = 0; i < n; i++) {
+          const pi = Math.floor(i / per), k = i % per
+          const p = sh.pallets[pi]
+          this._m.compose(V(p.x - 0.3 + (k % 2) * 0.6, 0.14 + Math.floor(k / 4) * 0.42, p.z - 0.33 + (Math.floor(k / 2) % 2) * 0.66), this._q.identity(), this._s.setScalar(0.85))
+          sh.fill.setMatrixAt(i, this._m)
+        }
+        sh.fill.instanceMatrix.needsUpdate = true
       }
-      this.shipFill.instanceMatrix.needsUpdate = true
     }
     _inputStage(v) {
       const L = v.last
