@@ -21,6 +21,9 @@
     "check:purity": "node scripts/purity-check.mjs game/recycling-plant.js",
     "check:purity-live": "node scripts/purity-live.mjs dist/index.html dist/purity.png",
     "check:money": "node scripts/money-check.mjs game/recycling-plant.js",
-    "check:money-live": "node scripts/money-live.mjs dist/index.html dist/money.png"
+    "check:money-live": "node scripts/money-live.mjs dist/index.html dist/money.png",
+    "check:contracts": "node scripts/contracts-check.mjs",
+    "contract": "node scripts/contract.mjs",
+    "check:shift-live": "node scripts/shift-live.mjs dist/index.html dist/shift.png"
   }
 }

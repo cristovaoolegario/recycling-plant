@@ -13,7 +13,7 @@ const p = await browser.newPage({ viewport: { width: 1600, height: 900 }, device
 const errors = []
 p.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
-await p.goto(pathToFileURL(path.resolve(page)).href + '?assemble=0&film=1', { timeout: 240000, waitUntil: 'commit' })
+await p.goto(pathToFileURL(path.resolve(page)).href + '?assemble=0&film=1&contract=0', { timeout: 240000, waitUntil: 'commit' })
 await p.waitForFunction(() => window.__film && window.factory, null, { timeout: 240000, polling: 250 })
 const rows = await p.evaluate(() => {
   const f = window.factory, film = window.__film

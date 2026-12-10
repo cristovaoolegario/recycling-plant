@@ -122,3 +122,22 @@ body.fs-film .fs-fade, body.fs-film .fs-target i, body.fs-film .fs-st .bar i { t
 .fs-ledger b { font: 600 11px/1.3 var(--fs-mono); font-variant-numeric: tabular-nums; }
 .fs-ledger b.in { color: var(--fs-busy); }
 .fs-ledger b.out { color: var(--fs-ink, inherit); }
+
+/* Recycling Plant (task 11): the contract card, the brief and the end of shift */
+.fs-cname { font: 600 17px/1.2 var(--fs-sans); margin-top: 7px; }
+.fs-over { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(236, 230, 218, 0.35); }
+.fs-dlg { width: min(520px, calc(100vw - 48px)); padding: 22px 24px 20px; background: rgba(250, 247, 240, 0.95); }
+.fs-dlg h2 { font: 650 26px/1.15 var(--fs-sans); letter-spacing: -0.01em; margin: 10px 0 8px; }
+.fs-dlg h2.win { color: var(--fs-busy); }
+.fs-dlg h2.lose { color: var(--fs-down); }
+.fs-dlg p { font: 400 14px/1.45 var(--fs-sans); margin: 0 0 14px; color: var(--fs-ink); }
+.fs-facts { display: grid; gap: 9px; margin-bottom: 16px; }
+.fs-facts b { display: block; font: 500 13px/1.35 var(--fs-sans); margin-top: 4px; }
+.fs-reasons { list-style: none; padding: 0; margin: 6px 0 16px; display: grid; gap: 7px; font: 500 13px/1.35 var(--fs-sans); }
+.fs-reasons li { padding-left: 22px; position: relative; }
+.fs-reasons li::before { position: absolute; left: 0; top: 0; font: 700 13px var(--fs-mono); }
+.fs-reasons li.ok::before { content: '✓'; color: var(--fs-busy); }
+.fs-reasons li.no::before { content: '✗'; color: var(--fs-down); }
+.fs-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.fs-acts .fs-btn { height: 34px; padding: 0 16px; font-size: 12px; }
+.fs-acts .fs-btn.go { background: var(--fs-ink); color: #fff; border-color: var(--fs-ink); }

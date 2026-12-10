@@ -16,6 +16,9 @@ const specSrc = fs.readFileSync(specPath, 'utf8')
 // Recycling Plant: every *.kit.js file next to the spec is inlined after the kit (custom machine models)
 const specDir = path.dirname(path.resolve(specPath))
 const kitSrc = fs.readdirSync(specDir).filter((f) => f.endsWith('.kit.js')).sort().map((f) => fs.readFileSync(path.join(specDir, f), 'utf8')).join('\n')
+// Recycling Plant (task 11): every contract file in <spec dir>/contracts is inlined before the spec (sorted by name)
+const cDir = path.join(specDir, 'contracts')
+const contractSrc = fs.existsSync(cDir) ? fs.readdirSync(cDir).filter((f) => f.endsWith('.js')).sort().map((f) => fs.readFileSync(path.join(cDir, f), 'utf8')).join('\n') : ''
 const { spec, plan } = loadSpecFile(path.resolve(specPath)) // validates the spec and sizes the line before writing anything
 const out = outArg || path.join(path.dirname(specPath), `${spec.id || 'factory'}.html`)
 const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8')
@@ -35,11 +38,13 @@ const html = `<!doctype html>
 <body>
 <script>${js(read('vendor/three.bundle.js'))}</script>
 <script>${js(read('runtime/des.js'))}</script>
+<script>${js(read('runtime/contract.js'))}</script>
 <script>${js(read('runtime/look.js'))}</script>
 <script>${js(read('runtime/kit.js'))}</script>
 <script>${js(kitSrc)}</script>
 <script>${js(read('runtime/world.js'))}</script>
 <script>${js(read('runtime/app.js'))}</script>
+<script>${js(contractSrc)}</script>
 <script>
 ${js(specSrc)}
 </script>

@@ -303,8 +303,8 @@
       for (const u of s.up) feed = Math.min(feed, cap(u) / Math.max(1e-9, u.def.frac))
       return Math.min(feed * s.def.frac, cap(s))
     }
-    /** rated load in units per hour (spec gives kg per hour) */
-    rated(s) { if (typeof s === 'string') s = this.st[s]; return s.sort ? s.sort.rated / this.plan.perToken : 0 }
+    /** rated load in units per hour: the spec gives kg per hour per machine */
+    rated(s) { if (typeof s === 'string') s = this.st[s]; return s.sort ? (s.sort.rated / this.plan.perToken) * Math.max(1, this.machines(s)) : 0 }
     /** purity a sorter reaches at its current load: −1 point per 5% over rated (research sheet) */
     sortPurity(s) {
       if (typeof s === 'string') s = this.st[s]
@@ -322,7 +322,11 @@
 
     /* ---- release (takt mode) */
     _release(s) {
-      s.inputs.$src.push(this._job())
+      // Recycling Plant (task 11): with a truck schedule the infeed only takes what trucks have tipped
+      if (this.pile == null || this.pile >= 1) {
+        if (this.pile != null) this.pile--
+        s.inputs.$src.push(this._job())
+      }
       this._kick(s)
       this._flush()
       this._at(this.t + this.releaseInterval, () => this._release(s))
@@ -494,6 +498,7 @@
       const g = (e.grades || [{ min: 0, pay: 1 }]).find((x) => purity >= x.min - 1e-9)
       const pay = g ? g.pay : 0
       s.lastBale = { t: this.t, purity, pay, tonnes: t }
+      if (pay > 0 && purity >= (this.minPurity || 0) - 1e-9) s.okT = (s.okT || 0) + t // counts towards a contract target
       if (pay > 0) {
         const v = t * price * pay
         this.ledger.sales += v
@@ -674,7 +679,36 @@
       this.setRelease('takt')
     }
     /** Recycling Plant: material waiting at the sources (the tipping floor pile), in units */
-    stock() { return this.sources.reduce((a, s) => a + (s.inputs.$src ? s.inputs.$src.length : 0), 0) * this.plan.perToken }
+    stock() { return (this.sources.reduce((a, s) => a + (s.inputs.$src ? s.inputs.$src.length : 0), 0) + (this.pile || 0)) * this.plan.perToken }
+    /**
+     * Recycling Plant (task 11): trucks tip onto the floor pile; the infeed (intake) takes from it. `trucks` is a list
+     * of { from, to (hours into the shift), every (minutes), tonnes }; `pile` is tonnes already on the floor.
+     */
+    setTrucks(trucks, pileTonnes, t0 = this.t) {
+      const unit = this.plan.perToken / 1000
+      this.pile = (pileTonnes || 0) / unit
+      this.delivered = this.pile
+      for (const tr of trucks || []) {
+        for (let h = tr.from || 0; h < (tr.to != null ? tr.to : 24) - 1e-9; h += (tr.every || 60) / 60) {
+          this._at(t0 + h * 3600, () => { const n = (tr.tonnes || 0) / unit; this.pile += n; this.delivered += n })
+        }
+      }
+    }
+    /**
+     * Recycling Plant (task 11): start a contract shift from the running line. Money and stream counts restart from
+     * here; `minPurity` is the buyer's level for a bale to count towards a target.
+     */
+    startShift(o = {}) {
+      this._accrue()
+      this.ledger = { gate: 0, sales: 0, salesBy: {}, landfill: 0, wages: 0, running: 0, purchases: 0 }
+      this.bales = { full: 0, downgraded: 0, rejected: 0, rejectedTonnes: 0 }
+      if (o.startCash != null) this.cash0 = o.startCash
+      this.minPurity = o.minPurity || 0
+      this.shift = { t0: this.t, end: this.t + (o.hours || 8) * 3600, base: Object.fromEntries(this.list.map((s) => [s.id, s.shipped])), scrapped: this.scrapped, started: this.started }
+      for (const x of this.list) { x.okT = 0; x.wrong = 0 }
+      if (o.trucks) this.setTrucks(o.trucks, o.pile, this.t)
+      this.resetWindow()
+    }
     /** forget the measurement window, so the HUD shows the new line quickly */
     resetWindow() {
       this.snaps = [{ t: this.t, shipped: this.shipped, st: Object.fromEntries(this.list.map((s) => [s.id, this.totals(s)])) }]
@@ -731,9 +765,10 @@
    */
   FS.streams = function streams(plan, sim) {
     const list = plan.spec.streams || (plan.sinks || [plan.sink]).map((id) => ({ id, name: plan.byId[id].name, sink: id }))
+    const b = sim.shift // since the shift started, when there is one
     return list.map((x) => {
-      const units = sim.st[x.sink].shipped + (x.rejects ? sim.scrapped : 0)
-      return { id: x.id, name: x.name, sink: x.sink, rejects: !!x.rejects, units, kg: units * plan.perToken }
+      const units = sim.st[x.sink].shipped - (b ? b.base[x.sink] : 0) + (x.rejects ? sim.scrapped - (b ? b.scrapped : 0) : 0)
+      return { id: x.id, name: x.name, sink: x.sink, rejects: !!x.rejects, units, kg: units * plan.perToken, okTonnes: sim.st[x.sink].okT || 0 }
     })
   }
 
