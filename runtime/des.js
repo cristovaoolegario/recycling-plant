@@ -129,18 +129,54 @@
       for (const p of st.after) if (!byId[p]) throw new Error(`station ${st.id}: unknown predecessor ${p}`)
       st.succ = null
     }
-    for (const st of stations) for (const p of st.after) {
-      if (byId[p].succ) throw new Error(`station ${p} feeds two stations; the model is a tree into one sink`)
-      byId[p].succ = st.id
+    // Recycling Plant (task 07): a station with `split: { nextId: share | 'mixKey', ... }` sends each finished
+    // unit to one of several next stations, by share. Shares may name keys of spec.mix. Each branch runs to its
+    // own last station (sink); without any split the model is the original tree into one sink.
+    for (const st of stations) {
+      st.succs = []
+      if (st.split) {
+        const sh = {}
+        for (const [k, v] of Object.entries(st.split)) {
+          const val = typeof v === 'string' ? num(spec.mix && spec.mix[v], NaN) : num(v, NaN)
+          if (!(val >= 0)) throw new Error(`station ${st.id}: split share for ${k} is not a number (${v})`)
+          sh[k] = val
+        }
+        const tot = Object.values(sh).reduce((a, b) => a + b, 0)
+        if (!(tot > 0)) throw new Error(`station ${st.id}: split shares add up to 0`)
+        for (const k in sh) sh[k] /= tot
+        st.shares = sh
+      }
     }
-    const sinks = stations.filter((s) => !s.succ)
-    if (sinks.length !== 1) throw new Error(`need exactly one last station, found ${sinks.map((s) => s.id).join(', ')}`)
+    for (const st of stations) for (const p of st.after) {
+      const P = byId[p]
+      if (P.split) {
+        if (!(st.id in P.shares)) throw new Error(`station ${st.id} follows split ${p} but is not one of its outputs`)
+        P.succs.push(st.id)
+        continue
+      }
+      if (P.succ) throw new Error(`station ${p} feeds two stations; give it a split to send units to several`)
+      P.succ = st.id
+      P.succs.push(st.id)
+    }
+    for (const st of stations) if (st.split) {
+      const missing = Object.keys(st.shares).filter((k) => !st.succs.includes(k))
+      if (missing.length) throw new Error(`station ${st.id}: split output ${missing.join(', ')} has no station after it`)
+    }
+    const hasSplit = stations.some((s) => s.split)
+    const sinks = stations.filter((s) => !s.succs.length)
+    if (!hasSplit && sinks.length !== 1) throw new Error(`need exactly one last station, found ${sinks.map((s) => s.id).join(', ')}`)
     const sink = sinks[0]
+    // flow fraction: share of released units that start each station (splits divide the flow by share)
+    const frac = {}
+    const fr = (st) => frac[st.id] != null ? frac[st.id] : (frac[st.id] = st.after.length ? Math.max(...st.after.map((p) => fr(byId[p]) * byId[p].yield * (byId[p].split ? byId[p].shares[st.id] : 1))) : 1)
+    stations.forEach(fr)
+    const outFrac = sinks.reduce((a, k) => a + frac[k.id] * k.yield, 0)
     // yield chain: rate a station must start = demand / product of yields from it to the sink
     for (const st of stations) {
       let y = 1, c = st
       while (c) { y *= c.yield; c = c.succ ? byId[c.succ] : null }
-      st.rateIn = tokRate / y
+      st.frac = frac[st.id]
+      st.rateIn = hasSplit ? (tokRate * frac[st.id]) / outFrac : tokRate / y
       st.need = st.rateIn * st.ct / st.batch / st.A // machines at 100 %
       st.autoServers = Math.max(1, Math.ceil(st.need / targetUtil - 1e-9))
       // a continuous machine (tunnel oven, spiral, formation rack) holds perMachine units: whole machines only
@@ -160,8 +196,8 @@
     const pt = (st) => path[st.id] != null ? path[st.id] : (path[st.id] = st.ct + (st.after.length ? Math.max(...st.after.map((p) => pt(byId[p]))) : 0))
     const pathCT = Math.max(...stations.map(pt))
     return {
-      spec, stations, byId, sink: sink.id, pathCT, daySec, perDay, perToken, tokRate, targetUtil, cal,
-      taktToken: 1 / tokRate, // production seconds per token
+      spec, stations, byId, sink: sink.id, sinks: sinks.map((s) => s.id), hasSplit, outFrac, pathCT, daySec, perDay, perToken, tokRate, targetUtil, cal,
+      taktToken: hasSplit ? outFrac / tokRate : 1 / tokRate, // production seconds per released token
       takt: daySec / perDay, // production seconds per unit
       release: spec.release || (spec.intake ? 'takt' : 'capacity'),
       // Recycling Plant: intake rate (units per production hour) set by the player; drives release in takt mode
@@ -204,6 +240,7 @@
         const s = {
           def: d, id: d.id, ct: d.ct, cv: d.cv, batch: d.batch, cap: d.buffer, yield: d.yield,
           mtbf: d.mtbf, mttr: d.mttr, succ: d.succ, after: d.after.slice(),
+          split: d.split ? Object.entries(d.shares) : null, sent: {}, shipped: 0,
           inputs: {}, servers: [], failures: 0, done: 0, scrap: 0,
           acc: { busy: 0, blocked: 0, idle: 0, down: 0 }, // closed totals of removed servers
         }
@@ -326,6 +363,12 @@
       for (const j of sv.jobs) {
         if (s.yield < 1 && this.r() > s.yield) { s.scrap++; this.scrapped++; continue }
         j.stage = s.id
+        if (s.split) { // pick the output by share
+          let u = this.r(), k = 0
+          while (k < s.split.length - 1 && u >= s.split[k][1]) { u -= s.split[k][1]; k++ }
+          j.dest = s.split[k][0]
+          s.sent[j.dest] = (s.sent[j.dest] || 0) + 1
+        }
         out.push(j)
       }
       s.done += sv.jobs.length
@@ -337,7 +380,15 @@
     }
     _push(sv) {
       const s = sv.st
-      if (!s.succ) {
+      if (s.split) { // each unit to its own output; a full output blocks the units behind it
+        while (sv.out.length) {
+          const nx = this.st[sv.out[0].dest], qq = nx.inputs[s.id]
+          if (qq.length >= nx.cap) break
+          qq.push(sv.out.shift())
+          this._kick(nx)
+        }
+      } else if (!s.succ) {
+        s.shipped += sv.out.length
         for (const j of sv.out) {
           this.shipped++
           const lt = this.t - j.born
@@ -521,6 +572,7 @@
     sim.runUntil(warm * plan.daySec)
     sim.resetWindow()
     const t0 = sim.t, s0 = sim.shipped, scrap0 = sim.scrapped, in0 = sim.started
+    const sink0 = Object.fromEntries((plan.sinks || [plan.sink]).map((id) => [id, sim.st[id].shipped]))
     sim.runUntil(t0 + days * plan.daySec)
     const span = sim.t - t0
     const w = sim.window(span + 1)
@@ -528,6 +580,7 @@
     return {
       perDay: ((sim.shipped - s0) / span) * plan.daySec * plan.perToken,
       inPerDay: ((sim.started - in0) / span) * plan.daySec * plan.perToken,
+      perSink: Object.fromEntries((plan.sinks || [plan.sink]).map((id) => [id, ((sim.st[id].shipped - sink0[id]) / span) * plan.daySec * plan.perToken])),
       scrapPerDay: ((sim.scrapped - scrap0) / span) * plan.daySec * plan.perToken,
       bottleneck: bn.id,
       st: w.st,
