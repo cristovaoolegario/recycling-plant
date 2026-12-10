@@ -725,12 +725,22 @@
       for (const v of this.vis.values()) {
         if (seen.has(v.id) || v.dying) continue
         v.dying = 1
+        v.fixed = null // stop following the machine, or the token snaps back into it after leaving
         const L = v.last || {}
         const S = this.st[L.st]
         let to = null
-        if (L.type === 'w' || L.type === 'o') to = L.st === this.plan.sink ? this.shipAt : S && S.scrapAt ? this._w(S, S.scrapAt) : null
-        else if (S) { const m = S.machines[0]; to = this._mw(S, m, m.entry.clone()) }
-        v.route = new Route([v.pos.clone(), ...(to ? [to] : [])])
+        // Recycling Plant (task 03b): finished bales leave at the end of the line and scrap drops into the
+        // station's bin, both along the belt (the shipping pallets still fill up), never straight across the hall
+        let path = []
+        if ((L.type === 'w' || L.type === 'o') && S) {
+          path = this._outPath(S, L)
+          if (L.st !== this.plan.sink && S.scrapAt) {
+            const sp = S.scrapAt, y = BELT_Y
+            path.push(this._w(S, V(sp.x, y, S.zs)), this._w(S, V(sp.x, y, sp.z)), this._w(S, sp))
+          }
+        } else if (S) { const m = S.machines[0]; path = [this._mw(S, m, m.entry.clone())] }
+        to = path.length ? path[path.length - 1] : null
+        v.route = new Route([...this._rest(v), ...path])
         v.d = 0
         v.goal = v.route.len
         if (L.st === this.plan.sink && (L.type === 'w' || L.type === 'o')) this._shipped = (this._shipped || 0) + 1
@@ -748,25 +758,27 @@
         const lane = Math.floor(loc.i / per), k = loc.i % per
         const dist = Math.max(0, E.route.len - 0.35 - k * E.sp)
         if (v.key !== key || !v.route) {
-          const from = v.pos ? [v.pos.clone()] : []
+          const from = v.pos ? this._rest(v) : []
           const pre = []
-          // leaving a machine: out over the spine to the station out port
-          if (v.pos && v.last0 && (v.last0.type === 'w' || v.last0.type === 'o')) pre.push(...this._outPath(this.st[v.last0.st], v.last0))
+          // Recycling Plant (task 03b): from wherever the token was, follow machines, spines and belts to this
+          // edge, even when the sim moved it several steps between two frames (high speeds)
+          if (v.pos && v.last0 && E.from !== '$src' && !(v.last0.type === 'q' && v.last0.edge === loc.edge)) pre.push(...this._pathToOut(v.last0, E.from))
           if (!v.pos) { v.pos = E.route.p[0].clone(); from.push(v.pos.clone()) }
           v.route = new Route([...from, ...pre, ...E.route.p])
           v.base = v.route.len - E.route.len
           v.key = key
           v.d = 0
         }
-        v.goal = v.base + dist
+        // overflow beyond the belt waits in a pile beside the start of the belt (see _move)
+        v.goal = v.base + (lane ? 0.35 : dist)
         v.lane = lane
         v.fixed = null
       } else {
         const m = S.machines[loc.m] || S.machines[0]
         if (v.key !== key) {
           if (!v.pos) v.pos = this._mw(S, m, m.entry.clone())
-          const pts = [v.pos.clone()]
-          if (v.last0 && v.last0.type === 'q') pts.push(...this._inPath(S, m))
+          const pts = this._rest(v)
+          if (v.last0) pts.push(...this._pathToIn(v.last0, S, m))
           pts.push(this._workPos(S, m, loc.slot, loc.type === 'o' ? 1 : loc.p, loc))
           v.route = new Route(pts)
           v.d = 0
@@ -800,7 +812,45 @@
         return pts
       }
       const e = this._entryLocal(m)
-      return [this._w(S, V(e.x, BELT_Y, e.z)), this._w(S, V(e.x + 0.3, BELT_Y, S.zs)), this._w(S, S.outPort)]
+      return [this._w(S, V(e.x, BELT_Y, e.z)), this._w(S, V(e.x, BELT_Y, S.zs)), this._w(S, S.outPort)] // axis aligned (task 03b)
+    }
+
+    /** Recycling Plant (task 03b): where the token is now plus the rest of the route it is on, so a new route
+     *  continues along the belts from the end of the old one instead of cutting straight across */
+    _rest(v) {
+      const R = v.route
+      if (!R || v.d >= R.len - 1e-6) return [v.pos.clone()]
+      const pts = [v.pos.clone()]
+      for (let i = 1; i < R.p.length; i++) if (R.c[i] > v.d + 1e-6) pts.push(R.p[i].clone())
+      return pts
+    }
+    /** Recycling Plant (task 03b): belt path from a token's last sim location to the out port of station X */
+    _pathToOut(L, X) {
+      const pts = []
+      let id = L.st
+      if (!this.st[id] || !this.st[X]) return pts
+      if (L.type === 'w' || L.type === 'o') pts.push(...this._outPath(this.st[id], L))
+      else pts.push(this._w(this.st[id], this.st[id].inPort), this._w(this.st[id], this.st[id].outPort))
+      let guard = 0
+      while (id !== X && guard++ < 64) {
+        const nx = this.plan.byId[id].succ
+        if (!nx) return []
+        const E = this.edges[id + '>' + nx]
+        if (E) pts.push(...E.route.p)
+        id = nx
+        const S = this.st[id]
+        pts.push(this._w(S, S.inPort), this._w(S, S.outPort))
+      }
+      return id === X ? pts : []
+    }
+    /** Recycling Plant (task 03b): belt path from a token's last sim location into machine m of station S */
+    _pathToIn(L, S, m) {
+      if (L.st === S.id) return L.type === 'q' ? this._inPath(S, m) : []
+      let id = L.st, guard = 0
+      while (id && this.plan.byId[id] && this.plan.byId[id].succ !== S.id && guard++ < 64) id = this.plan.byId[id].succ
+      if (!id || !this.plan.byId[id] || this.plan.byId[id].succ !== S.id) return []
+      const E = this.edges[id + '>' + S.id]
+      return [...this._pathToOut(L, id), ...(E ? E.route.p : []), ...this._inPath(S, m)]
     }
 
     _move(dt) {
@@ -809,8 +859,8 @@
       const dead = []
       for (const v of this.vis.values()) {
         if (v.route) {
-          v.d = Math.min(v.goal, v.d + v.speed * dt)
-          if (v.d < v.goal - 8) v.d = v.goal - 8 // never lag far behind the sim
+          // Recycling Plant (task 03b): catch up faster when far behind, but always along the route (no teleports)
+          v.d = Math.min(v.goal, v.d + Math.max(v.speed * dt, (v.goal - v.d) * Math.min(1, dt * 2.5)))
           v.route.at(v.d, tmp)
           v.pos = (v.pos || V(0, 0, 0)).copy(tmp)
           // follow the machine while inside it

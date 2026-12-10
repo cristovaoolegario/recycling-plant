@@ -41,7 +41,7 @@
     K.box(g, 0.8, 0.08, 0.9, M.steel, L / 2 + 0.3, y - 0.45, 0, { rz: 0.3 })
     return K.finish({
       g, kind: 'inline', w: L + 1.2, d, h: y + R + 0.4, entry: V(-L / 2 - 0.6, 0.85, 0), exit: V(L / 2 + 0.6, 0.85, 0),
-      work: (i, p) => V(-L / 2 + 0.3 + p * (L - 0.6), y - R * 0.55, ((i % 3) - 1) * 0.3),
+      work: (i, p) => V(-L / 2 + 0.3 + p * (L - 0.6), y - R * 0.55, ((i % 3) - 1) * 0.25 * Math.min(1, p * 4)),
       anim(s) { if (s.state === 'busy' || s.state === 'blocked') drum.rotation.x += s.dt * 1.6 },
     }, o, [-L / 2 + 0.1, y + R + 0.2, -R + 0.2])
   })
@@ -66,7 +66,7 @@
     K.panel(g, -L / 2 - 0.4, 0, -1.3, 0.3, 'bars')
     return K.finish({
       g, kind: 'inline', w: L + 0.8, d, h: 1.9, entry: V(-L / 2 - 0.4, 0.85, 0), exit: V(L / 2 + 0.4, 0.85, 0),
-      work: (i, p) => V(-L / 2 + 0.3 + p * (L - 0.6), 1.15 + p * 0.5, ((i % 3) - 1) * 0.4),
+      work: (i, p) => V(-L / 2 + 0.3 + p * (L - 0.6), 1.15 + p * 0.5, ((i % 3) - 1) * 0.25 * Math.min(1, p * 4)),
       anim(s) { const on = s.state === 'busy'; deck.forEach((m, i) => { m.position.y = 1.0 + (on ? Math.max(0, Math.sin(s.t * 9 + i * 1.3)) * 0.08 : 0) }) },
     }, o, [L / 2 - 0.2, 1.4, -1.0])
   })
@@ -143,7 +143,7 @@
     }
     return K.finish({
       g, kind: 'inline', w: L + 0.6, d, h: 2.6, entry: V(-L / 2 - 0.3, 0.85, 0), exit: V(L / 2 + 0.3, 0.85, 0),
-      work: (i, p) => V(-L / 2 + p * L, 0.85, ((i % 3) - 1) * 0.25),
+      work: (i, p) => V(-L / 2 + p * L, 0.85, ((i % 3) - 1) * 0.25 * Math.min(1, p * 4)),
       anim(s) { people.forEach((p, i) => p.pose(s.state === 'busy' ? 'work' : 'stand', s.t + i)) },
     }, o, [L / 2 - 0.1, 2.55, -d / 2 + 0.2])
   })
