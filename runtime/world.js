@@ -639,9 +639,14 @@
         }
       }
       // walkers on the front walkway
+      // Recycling Plant (task 03): walkers go from station to station at walking pace and stop to check each one,
+      // instead of pacing the whole hall end to end
+      const stops = Object.values(this.st).map((S) => S.g.position.x).filter((x) => x > b.x0 + 2 && x < b.x1 - 2)
+      if (!stops.length) stops.push((b.x0 + b.x1) / 2)
       for (let i = 0; i < 4; i++) {
         const p = K.person(this.root, { seed: 300 + i })
-        this.walkers.push({ p, kind: 'walk', z: b.z1 - 1.6 + (r() - 0.5) * 0.5, x0: b.x0 + 2, x1: b.x1 - 2, u: r(), v: 0.035 + r() * 0.02, dir: r() < 0.5 ? 1 : -1 })
+        const x = stops[Math.floor(r() * stops.length)]
+        this.walkers.push({ p, kind: 'walk', z: b.z1 - 1.6 + (r() - 0.5) * 0.5, x, to: x, stops, wait: r() * 8, r: FS.rng(400 + i), dir: 1 })
       }
       // forklifts between the receiving racks and the raw feeders
       this.lifts = []
@@ -826,7 +831,15 @@
         this._q.setFromEuler(this._e)
         this._s.setScalar(Math.max(0.001, v.scale))
         tmp.copy(v.pos)
-        if (v.lane && v.d >= v.goal - 0.05) tmp.y += Math.min(4, v.lane) * 0.4
+        // Recycling Plant (task 03): a queue longer than its belt spills onto the floor beside the belt,
+        // as a pile, instead of stacking tokens in the air above it
+        if (v.lane && v.d >= v.goal - 0.05) {
+          const a = v.route ? v.route.dirAt(v.d) : 0, k = v.lane - 1
+          const off = 0.8 + (k % 3) * 0.5
+          tmp.x += Math.sin(a) * off
+          tmp.z += Math.cos(a) * off
+          tmp.y = 0.12 + Math.min(2, Math.floor(k / 3)) * 0.32
+        }
         this._m.compose(tmp, this._q, this._s)
         im.setMatrixAt(im.count++, this._m)
       }
@@ -862,12 +875,20 @@
           const busy = s.servers.some((x) => x.state === 'busy')
           w.p.pose(busy ? 'work' : 'stand', t + w.seed)
         } else {
-          w.u += dt * w.v * w.dir
-          if (w.u > 1) { w.u = 1; w.dir = -1 }
-          if (w.u < 0) { w.u = 0; w.dir = 1 }
-          w.p.g.position.set(w.x0 + (w.x1 - w.x0) * w.u, 0, w.z)
-          w.p.g.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2
-          w.p.pose('walk', t * 1.0 + w.x0)
+          const WALK = 1.2 // m/s, real walking pace
+          if (w.wait > 0) {
+            w.wait -= dt
+            w.p.g.rotation.y = Math.PI // face the line while checking a station
+            w.p.pose('stand', t + w.z)
+            if (w.wait <= 0) { w.to = w.stops[Math.floor(w.r() * w.stops.length)]; w.dir = w.to >= w.x ? 1 : -1 }
+          } else {
+            const step = Math.min(Math.abs(w.to - w.x), WALK * dt)
+            w.x += step * w.dir
+            if (Math.abs(w.to - w.x) < 1e-3) w.wait = 4 + w.r() * 10
+            w.p.g.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2
+            w.p.pose('walk', t * 1.6 + w.z)
+          }
+          w.p.g.position.set(w.x, 0, w.z)
         }
       }
       for (const L of this.lifts) {
