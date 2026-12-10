@@ -29,6 +29,8 @@ jobs:
         run: npm run check:examples
       - name: Headless check (intake overload)
         run: npm run check:intake
+      - name: Research sheet check
+        run: npm run check:research
       - name: Build
         run: npm run build
       - uses: actions/upload-pages-artifact@v3

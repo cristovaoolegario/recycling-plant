@@ -1,0 +1,13 @@
+{
+  "_about": "Starting values for Alpha balancing. Sources and reasons in plant-numbers.md. Researched 2026-12-10. Money in game euros per tonne.",
+  "line": { "intakeTph": 9, "smallPlantTph": [8, 12], "largePlantTph": 25, "balerTph": { "paper": [15, 30], "plastics": [4, 12], "metals": [10, 16] } },
+  "sorting": { "opticalPurityAtRated": 0.92, "opticalPurityRange": [0.9, 0.99], "opticalRecovery": [0.9, 0.95], "magnetRecovery": 0.96, "filmRecovery": 0.4, "purityDropPer5PctOverload": 0.01, "jamAboveLoad": 1.3, "jamAfterSec": 3600 },
+  "mix": { "paper": 0.55, "plastics": 0.10, "metals": 0.08, "glassFines": 0.12, "contamination": 0.15, "seasonalSwing": 0.10 },
+  "bales": { "paperKg": 700, "plasticsKg": 270, "metalsKg": 400 },
+  "economy": {
+    "pricePerTonne": { "paper": 105, "mixedPaper": 30, "plastics": 150, "metals": 600 },
+    "landfillPerTonne": 120,
+    "purityGrades": [ { "min": 0.95, "pay": 1.0 }, { "min": 0.90, "pay": 0.7 }, { "min": 0, "pay": "reject" } ]
+  },
+  "people": { "pickersPerCabin": [2, 6], "picksPerMinute": 30, "shiftHours": 8 }
+}
