@@ -26,7 +26,7 @@ Currency: the game shows **€**. US prices are converted at **$1 = €0.92** an
 | HDPE bottle capture | 93% | [3] |
 | Non-bottle PET capture | 60% | [3] |
 | Film capture (where accepted) | 40% | [3]. This is why film is a nuisance stream |
-| Purity drop above rated load | −1 point per 5% overload, jam after 1 h above 130% | **typical**: no published curve was found. Chosen so overload hurts before it jams; to be checked with the headless runs in task 09 |
+| Purity drop above rated load | −1 point per 5% overload, jam after 1 h above 130% | **typical**: no published curve was found. Chosen so overload hurts before it jams. Checked in task 09 (`npm run check:purity`): at 120% purity drops 3 to 6 points and sorters do not jam; held at 150% they jam within about an hour |
 
 ## Waste mix (what arrives on the trucks)
 
