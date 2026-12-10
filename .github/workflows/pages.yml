@@ -33,6 +33,8 @@ jobs:
         run: npm run check:split
       - name: Headless check (four streams)
         run: npm run check:streams
+      - name: Headless check (purity and jams)
+        run: npm run check:purity
       - name: Research sheet check
         run: npm run check:research
       - name: Build

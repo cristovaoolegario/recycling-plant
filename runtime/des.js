@@ -243,6 +243,10 @@
           def: d, id: d.id, ct: d.ct, cv: d.cv, batch: d.batch, cap: d.buffer, yield: d.yield,
           mtbf: d.mtbf, mttr: d.mttr, succ: d.succ, after: d.after.slice(),
           split: d.split ? Object.entries(d.shares) : null, sent: {}, shipped: 0,
+          // Recycling Plant (task 09): sorters have a rated load; purity falls above it and a long overload jams them
+          sort: d.sort ? Object.assign({ purity: 0.92, drop: 0.2, over: 1.3, full: 1.5, after: 3600, clear: 20 * 60, pull: [] }, d.sort) : null,
+          meter: 0, meterT: null, jams: 0, wrongIn: 0, sortedIn: 0,
+          wrong: 0, purEw: null, // at last stations: wrong items received, rolling purity
           inputs: {}, servers: [], failures: 0, done: 0, scrap: 0,
           acc: { busy: 0, blocked: 0, idle: 0, down: 0 }, // closed totals of removed servers
         }
@@ -253,6 +257,8 @@
         return s
       })
       this.sink = this.st[plan.sink]
+      // Recycling Plant (task 09): share of plastic film in the input; screens that film wraps fail more often with more film
+      this.film = opts.film != null ? opts.film : plan.spec.film != null ? plan.spec.film : 0
       this.sources = this.list.filter((s) => !s.after.length)
       this.intake = opts.intake != null ? opts.intake : plan.intake
       this.releaseInterval = this.intake ? (3600 * plan.perToken) / this.intake : plan.taktToken
@@ -265,10 +271,41 @@
     /* ---- scheduling */
     _at(t, fn) { this.q.push({ t, seq: this.seq++, fn }) }
     _addServer(s) {
-      const sv = { st: s, i: s.servers.length, state: 'idle', since: this.t, acc: { busy: 0, blocked: 0, idle: 0, down: 0 }, jobs: [], out: [], ttf: s.mtbf > 0 ? expo(this.r, s.mtbf) : Infinity, cycle: 0, done: 0, segStart: 0, gen: 0, retire: false, born: this.t }
+      const sv = { st: s, i: s.servers.length, state: 'idle', since: this.t, acc: { busy: 0, blocked: 0, idle: 0, down: 0 }, jobs: [], out: [], ttf: s.mtbf > 0 ? expo(this.r, this._mtbf(s)) : Infinity, cycle: 0, done: 0, segStart: 0, gen: 0, retire: false, born: this.t }
       s.servers.push(sv)
       return sv
     }
+    /** mean busy time between failures; a screen that film wraps (`wrap: { film }`, the film share its mtbf is
+     *  quoted at) fails in proportion to the film share in the input */
+    _mtbf(s) {
+      const w = s.def.wrap
+      if (!w || !(s.mtbf > 0)) return s.mtbf
+      return s.mtbf * Math.max(0.001, w.film) / Math.max(0.001, this.film != null ? this.film : w.film)
+    }
+    /**
+     * Recycling Plant (task 09): the load fed to a station in units per hour. It is the infeed rate, or less if a
+     * machine in front of it cannot keep up (counting only machines that are running now), times the share of the
+     * flow that reaches this station, and at most what the station itself can take. Using the feed rate instead of
+     * counting 100 kg loads keeps the purity readout steady and makes it follow the intake slider.
+     */
+    load(s) {
+      if (typeof s === 'string') s = this.st[s]
+      const cap = (x) => (x.servers.filter((v) => !v.retire && v.state !== 'down').length * x.batch * 3600) / x.ct
+      if (!s.up) { s.up = []; const add = (id) => { for (const p of this.st[id].after) if (!s.up.includes(this.st[p])) { s.up.push(this.st[p]); add(p) } }; add(s.id) }
+      let feed = this.release === 'takt' ? 3600 / this.releaseInterval : Infinity
+      for (const u of s.up) feed = Math.min(feed, cap(u) / Math.max(1e-9, u.def.frac))
+      return Math.min(feed * s.def.frac, cap(s))
+    }
+    /** rated load in units per hour (spec gives kg per hour) */
+    rated(s) { if (typeof s === 'string') s = this.st[s]; return s.sort ? s.sort.rated / this.plan.perToken : 0 }
+    /** purity a sorter reaches at its current load: −1 point per 5% over rated (research sheet) */
+    sortPurity(s) {
+      if (typeof s === 'string') s = this.st[s]
+      const over = Math.max(0, this.load(s) / this.rated(s) - 1)
+      return Math.max(0.5, s.sort.purity - s.sort.drop * over)
+    }
+    /** rolling purity (about the last half hour) of what arrives at a last station; null before anything arrived */
+    purity(id) { const s = this.st[id]; return s ? s.purEw : null }
     _set(sv, state) {
       const now = this.t
       sv.acc[sv.state] += now - sv.since
@@ -326,6 +363,17 @@
         this._set(sv, 'busy')
         sv.cycle = lognormal(this.r, s.ct, s.cv)
         sv.done = 0
+        if (s.sort) {
+          // overload meter: above `over` x rated it fills, faster the further over (at `full` x rated one second per
+          // second, so a jam after `after` seconds); below `over` it drains at half speed, so a short dip does not
+          // reset it. Research sheet: jam after about an hour well above 130% of rated.
+          const dt = this.t - (s.meterT != null ? s.meterT : this.t)
+          s.meterT = this.t
+          const L = this.load(s) / this.rated(s)
+          const fill = L > s.sort.over ? dt * Math.min(1, (L - s.sort.over) / (s.sort.full - s.sort.over)) : -0.5 * dt
+          s.meter = (s.meter || 0) < 0 ? s.meter + dt : Math.max(0, (s.meter || 0) + fill)
+          if (s.meter >= s.sort.after) { sv.ttf = 0; sv.jam = true; s.meter = 0 }
+        }
         this._work(sv, sv.cycle)
       }
     }
@@ -346,12 +394,16 @@
       const s = sv.st
       sv.done += worked
       s.failures++
+      if (sv.jam) s.jams++
       this._set(sv, 'down')
-      sv.downUntil = this.t + expo(this.r, s.mttr)
+      sv.downUntil = this.t + expo(this.r, sv.jam ? s.sort.clear : s.mttr)
+      sv.jam = false
       const gen = sv.gen
       this._at(sv.downUntil, () => {
         if (sv.gen !== gen) return
-        sv.ttf = expo(this.r, s.mtbf)
+        sv.ttf = s.mtbf > 0 ? expo(this.r, this._mtbf(s)) : Infinity
+        // a sorter that was stopped restarts with a backlog: the crew gets a grace hour before it can jam again
+        if (s.sort) s.meter = Math.min(s.meter || 0, -s.sort.after)
         this._set(sv, 'busy')
         this._work(sv, sv.remaining)
         this._flush()
@@ -370,6 +422,13 @@
           while (k < s.split.length - 1 && u >= s.split[k][1]) { u -= s.split[k][1]; k++ }
           j.dest = s.split[k][0]
           s.sent[j.dest] = (s.sent[j.dest] || 0) + 1
+          // a pulled output gets a wrong item with probability 1 - purity at the current load
+          if (s.sort && s.sort.pull.includes(j.dest)) {
+            s.sortedIn++
+            const pu = this.sortPurity(s)
+            j.pq = (j.pq != null ? j.pq : 1) * pu // chance this unit is the right material
+            if (this.r() > pu) { j.wrong = true; s.wrongIn++ }
+          }
         }
         out.push(j)
       }
@@ -393,6 +452,12 @@
         s.shipped += sv.out.length
         for (const j of sv.out) {
           this.shipped++
+          if (j.wrong) s.wrong++
+          // rolling purity over about the last half hour, from each unit's chance of being the right material
+          // (what quality sampling would estimate); the wrong items themselves are counted in s.wrong
+          const pu = j.pq != null ? j.pq : 1, k = 1 - Math.exp(-Math.max(1, this.t - (s.purT || 0)) / 1800)
+          s.purEw = s.purEw == null ? pu : s.purEw + (pu - s.purEw) * k
+          s.purT = this.t
           const lt = this.t - j.born
           this.leadN++
           this.leadEw = this.leadN === 1 ? lt : this.leadEw + (lt - this.leadEw) * 0.02
@@ -604,7 +669,7 @@
     const list = plan.spec.streams || (plan.sinks || [plan.sink]).map((id) => ({ id, name: plan.byId[id].name, sink: id }))
     return list.map((x) => {
       const units = sim.st[x.sink].shipped + (x.rejects ? sim.scrapped : 0)
-      return { id: x.id, name: x.name, sink: x.sink, units, kg: units * plan.perToken }
+      return { id: x.id, name: x.name, sink: x.sink, rejects: !!x.rejects, units, kg: units * plan.perToken }
     })
   }
 

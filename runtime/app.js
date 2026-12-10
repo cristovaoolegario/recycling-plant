@@ -111,7 +111,7 @@
         </div>
       </div>
       ${plan.intake ? `<div class="fs-card fs-fade" id="fs-intake"><div class="fs-ctl"><label>Intake</label><input class="fs-range" type="range" data-a="intake" min="${Math.round(plan.intake * 0.2)}" max="${Math.round(plan.intake * 2)}" step="${Math.max(1, Math.round(plan.intake / 100))}" value="${plan.intake}"><output id="fs-intake-v">${fmt(plan.intake / 1000)} t/h</output></div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">Tipping floor pile</span><span class="fs-lab" id="fs-pile">0</span></div></div>` : ''}
-      ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">baled · share</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span></div>` }).join('')}</div>` : ''}
+      ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">baled · share · purity</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span><span class="fs-pur" data-q></span></div>` }).join('')}</div>` : ''}
       <div class="fs-card fs-fade" id="fs-bncard"><div class="fs-lab" style="margin-bottom:9px">Bottleneck</div><div class="fs-bn"><div class="fs-pulse"></div><div><div class="name" id="fs-bn">measuring</div><div class="sub" id="fs-bnsub"></div></div></div></div>
       <div class="fs-card fs-insp fs-fade" id="fs-insp"></div>
       <div class="fs-card fs-list fs-fade" id="fs-list"></div>
@@ -160,7 +160,7 @@
         <div class="fs-ctl"><label>Machines</label><div class="fs-step"><button data-a="m-">&minus;</button><b>${nPhys}</b><button data-a="m+" ${nPhys >= maxM ? 'disabled title="no more floor space"' : ''}>+</button></div><output>${fmt(capDay)}/d</output></div>
         <div class="fs-ctl"><label>Cycle time</label><input class="fs-range" type="range" data-a="ct" min="${(d.ct * 0.4).toFixed(2)}" max="${(d.ct * 1.6).toFixed(2)}" step="${(d.ct / 100).toFixed(3)}" value="${s.ct}"><output data-o="ct">${fmt(s.ct)} s</output></div>
         <div class="fs-ctl"><label>Buffer</label><input class="fs-range" type="range" data-a="buf" min="1" max="${Math.max(20, d.buffer * 3)}" step="1" value="${s.cap}"><output data-o="buf">${s.cap}</output></div>
-        <div class="fs-formula">${esc(d.sizing)}${d.mtbf ? `<br>MTBF ${fmt(d.mtbf / 3600)} h · MTTR ${fmt(d.mttr / 60)} min · failures so far ${s.failures}` : ''}${d.yield < 1 ? `<br>yield ${(d.yield * 100).toFixed(1)} % · scrapped ${s.scrap}` : ''}</div>
+        <div class="fs-formula">${esc(d.sizing)}${d.mtbf ? `<br>MTBF ${fmt(d.mtbf / 3600)} h · MTTR ${fmt(d.mttr / 60)} min · failures so far ${s.failures}` : ''}${d.yield < 1 ? `<br>yield ${(d.yield * 100).toFixed(1)} % · scrapped ${s.scrap}` : ''}${d.sort ? `<br><span id="fs-sortline"></span>` : ''}</div>
         <div class="fs-fc" id="fs-fc"></div>`
       paintForecast()
     }
@@ -296,7 +296,16 @@
           if (!row) continue
           row.querySelector('[data-t]').textContent = `${fmt(x.kg / 1000)} t`
           row.querySelector('[data-p]').textContent = tot ? `${Math.round((x.kg / tot) * 100)} %` : ''
+          // Recycling Plant (task 09): rolling purity of the stream (wrong items the sorters let through)
+          const q = row.querySelector('[data-q]'), pu = x.rejects ? null : sim.purity(x.sink)
+          q.textContent = pu == null ? '–' : `${(pu * 100).toFixed(0)} %`
+          q.style.color = pu == null ? '' : pu >= 0.95 ? 'var(--fs-busy)' : pu >= 0.9 ? 'var(--fs-block)' : 'var(--fs-down)'
         }
+      }
+      // Recycling Plant (task 09): live line for the selected sorter
+      if (app.sel && el('fs-sortline')) {
+        const s = sim.st[app.sel], L = sim.load(s), R = sim.rated(s)
+        el('fs-sortline').textContent = `rated ${fmt(s.sort.rated / 1000)} t/h · load ${fmt((L * plan.perToken) / 1000)} t/h (${Math.round((L / R) * 100)} %) · purity ${(sim.sortPurity(s) * 100).toFixed(0)} % · jams ${s.jams}${s.meter > 60 ? ` · jam in ${fmt(Math.max(0, s.sort.after - s.meter) / 60)} min if it stays this high` : ''}`
       }
       el('fs-lead').innerHTML = `${fmt(sim.leadEw / 60)}<small>min</small>`
       // sparkline of shipments per production hour

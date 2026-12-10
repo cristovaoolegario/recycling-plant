@@ -17,6 +17,8 @@
     "check:research": "node scripts/research-check.mjs",
     "check:split": "node scripts/split-check.mjs game/tests/split-line.js",
     "check:streams": "node scripts/streams-check.mjs game/recycling-plant.js",
-    "check:shot": "node scripts/streams-shot.mjs dist/index.html dist/streams.png"
+    "check:shot": "node scripts/streams-shot.mjs dist/index.html dist/streams.png",
+    "check:purity": "node scripts/purity-check.mjs game/recycling-plant.js",
+    "check:purity-live": "node scripts/purity-live.mjs dist/index.html dist/purity.png"
   }
 }
