@@ -2,7 +2,7 @@
 
 **Milestone:** Alpha
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## What to build
 
@@ -21,7 +21,7 @@ None (can start immediately).
 ## Checks
 
 - [x] Every number in the sheet has a source or a typical label
-- [ ] The person reviews and accepts the sheet
+- [x] The person reviews and accepts the sheet (accepted by merging PR 5, 2026-12-10)
 
 ## Result
 

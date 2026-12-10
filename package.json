@@ -14,6 +14,7 @@
     "check:examples": "for d in examples/*/; do node scripts/check.mjs $d/spec.js > /dev/null || exit 1; done && echo examples ok",
     "check:intake": "node scripts/intake-check.mjs game/recycling-plant.js",
     "check:visual": "node scripts/visual-check.mjs dist/index.html",
-    "check:research": "node scripts/research-check.mjs"
+    "check:research": "node scripts/research-check.mjs",
+    "check:split": "node scripts/split-check.mjs game/tests/split-line.js"
   }
 }
