@@ -111,6 +111,7 @@
         </div>
       </div>
       ${plan.intake ? `<div class="fs-card fs-fade" id="fs-intake"><div class="fs-ctl"><label>Intake</label><input class="fs-range" type="range" data-a="intake" min="${Math.round(plan.intake * 0.2)}" max="${Math.round(plan.intake * 2)}" step="${Math.max(1, Math.round(plan.intake / 100))}" value="${plan.intake}"><output id="fs-intake-v">${fmt(plan.intake / 1000)} t/h</output></div><div class="fs-row" style="margin-top:6px"><span class="fs-lab">Tipping floor pile</span><span class="fs-lab" id="fs-pile">0</span></div></div>` : ''}
+      ${plan.hasSplit ? `<div class="fs-card fs-fade" id="fs-streams"><div class="fs-row" style="margin-bottom:8px"><span class="fs-lab">Streams</span><span class="fs-lab">baled · share</span></div>${FS.streams(plan, sim).map((x) => { const c = (spec.stages && spec.stages[plan.byId[x.sink].stage] || {}).color || '#888'; return `<div class="fs-stream" data-stream="${esc(x.id)}"><i style="background:${c}"></i><span class="n">${esc(x.name)}</span><b data-t>0 t</b><span class="fs-lab" data-p></span></div>` }).join('')}</div>` : ''}
       <div class="fs-card fs-fade" id="fs-bncard"><div class="fs-lab" style="margin-bottom:9px">Bottleneck</div><div class="fs-bn"><div class="fs-pulse"></div><div><div class="name" id="fs-bn">measuring</div><div class="sub" id="fs-bnsub"></div></div></div></div>
       <div class="fs-card fs-insp fs-fade" id="fs-insp"></div>
       <div class="fs-card fs-list fs-fade" id="fs-list"></div>
@@ -288,6 +289,15 @@
       el('fs-win').textContent = span < 3 * 3600 ? `last ${fmt(span / 60)} min` : 'last 4 h'
       el('fs-wip').textContent = sim.wip()
       if (plan.intake && el('fs-pile')) { const pile = sim.stock(); el('fs-pile').textContent = `${fmt(pile / 1000)} t`; el('fs-pile').style.color = pile > plan.intake ? 'var(--fs-down)' : '' }
+      if (plan.hasSplit && el('fs-streams')) {
+        const xs = FS.streams(plan, sim), tot = xs.reduce((a, x) => a + x.kg, 0)
+        for (const x of xs) {
+          const row = el('fs-streams').querySelector(`[data-stream="${x.id}"]`)
+          if (!row) continue
+          row.querySelector('[data-t]').textContent = `${fmt(x.kg / 1000)} t`
+          row.querySelector('[data-p]').textContent = tot ? `${Math.round((x.kg / tot) * 100)} %` : ''
+        }
+      }
       el('fs-lead').innerHTML = `${fmt(sim.leadEw / 60)}<small>min</small>`
       // sparkline of shipments per production hour
       const sn = sim.snaps

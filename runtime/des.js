@@ -129,7 +129,7 @@
       for (const p of st.after) if (!byId[p]) throw new Error(`station ${st.id}: unknown predecessor ${p}`)
       st.succ = null
     }
-    // Recycling Plant (task 07): a station with `split: { nextId: share | 'mixKey', ... }` sends each finished
+    // Recycling Plant (task 07): a station with `split: { nextId: share | 'mixKey' | ['mixKey', ...], ... }` sends each finished
     // unit to one of several next stations, by share. Shares may name keys of spec.mix. Each branch runs to its
     // own last station (sink); without any split the model is the original tree into one sink.
     for (const st of stations) {
@@ -137,7 +137,9 @@
       if (st.split) {
         const sh = {}
         for (const [k, v] of Object.entries(st.split)) {
-          const val = typeof v === 'string' ? num(spec.mix && spec.mix[v], NaN) : num(v, NaN)
+          // a share is a number, a key of spec.mix, or a list of mix keys that are added up
+          const mixOf = (k) => num(spec.mix && spec.mix[k], NaN)
+          const val = Array.isArray(v) ? v.reduce((a, k) => a + mixOf(k), 0) : typeof v === 'string' ? mixOf(v) : num(v, NaN)
           if (!(val >= 0)) throw new Error(`station ${st.id}: split share for ${k} is not a number (${v})`)
           sh[k] = val
         }
@@ -591,6 +593,19 @@
       failures: Object.fromEntries(sim.list.map((s) => [s.id, s.failures])),
       days,
     }
+  }
+
+  /**
+   * Recycling Plant (task 08): what each stream has made so far, from spec.streams
+   * ([{ id, name, sink, rejects }]). A stream with `rejects` also counts every unit picked out along the line
+   * (they go to landfill with the residue). Returns [{ id, name, sink, units, kg }].
+   */
+  FS.streams = function streams(plan, sim) {
+    const list = plan.spec.streams || (plan.sinks || [plan.sink]).map((id) => ({ id, name: plan.byId[id].name, sink: id }))
+    return list.map((x) => {
+      const units = sim.st[x.sink].shipped + (x.rejects ? sim.scrapped : 0)
+      return { id: x.id, name: x.name, sink: x.sink, units, kg: units * plan.perToken }
+    })
   }
 
   FS.rng = mulberry32
